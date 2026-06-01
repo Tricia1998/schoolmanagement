@@ -1,0 +1,6 @@
+{
+  "name": "School Management System",
+  "description": "An administration portal containing student grading, daily attendance tracking, and parent communication tools enabled with automated and AI-assisted drafts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
