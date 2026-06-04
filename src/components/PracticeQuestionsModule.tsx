@@ -183,6 +183,11 @@ export default function PracticeQuestionsModule({ currentUserRole, currentUserNa
     };
 
     setQuestions(prev => [newQuestion, ...prev]);
+    fetch('/api/practice-questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...newQuestion, options: newQuestion.options }),
+    }).catch(err => console.error('PracticeQuestion save error:', err));
     setIsAddingQuestion(false);
     setQuestionForm({
       subject: 'Mathematics',
@@ -202,6 +207,8 @@ export default function PracticeQuestionsModule({ currentUserRole, currentUserNa
   const handleDeleteQuestion = (id: string) => {
     if (confirm('Delete this question?')) {
       setQuestions(prev => prev.filter(q => q.id !== id));
+      fetch(`/api/practice-questions/${id}`, { method: 'DELETE' })
+        .catch(err => console.error('PracticeQuestion delete error:', err));
     }
   };
 

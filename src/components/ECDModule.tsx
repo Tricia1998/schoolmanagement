@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Volume2, Plus, X, Trash2, Pencil, Check } from 'lucide-react';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -68,7 +68,8 @@ const BLANK_FORM = {
 };
 
 export default function ECDModule({ currentUserRole }: Props) {
-  const [items, setItems] = useState<ECDItem[]>(SEED_ITEMS);
+  const [items, setItems] = useState<ECDItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [selectedItem, setSelectedItem] = useState<ECDItem | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -81,6 +82,50 @@ export default function ECDModule({ currentUserRole }: Props) {
   const [adminMode, setAdminMode] = useState(false); // toggle to show delete/edit buttons on cards
 
   const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator' || currentUserRole === 'Teacher';
+
+  // Load ECD items from database
+  useEffect(() => {
+    async function loadECDItems() {
+      try {
+        const response = await fetch('/api/load-all');
+        const data = await response.json();
+        if (data.ecdItems && data.ecdItems.length > 0) {
+          setItems(data.ecdItems);
+        } else {
+          // Use seed data if no items in database
+          setItems(SEED_ITEMS);
+        }
+      } catch (err) {
+        console.error('Failed to load ECD items:', err);
+        setItems(SEED_ITEMS);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadECDItems();
+  }, []);
+
+  // Save item to database
+  const saveItem = async (item: ECDItem) => {
+    try {
+      await fetch('/api/ecd-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item),
+      });
+    } catch (err) {
+      console.error('Failed to save ECD item:', err);
+    }
+  };
+
+  // Delete item from database
+  const deleteItem = async (id: string) => {
+    try {
+      await fetch(`/api/ecd-items/${id}`, { method: 'DELETE' });
+    } catch (err) {
+      console.error('Failed to delete ECD item:', err);
+    }
+  };
 
   const filteredItems = categoryFilter === 'All'
     ? items
@@ -124,30 +169,46 @@ export default function ECDModule({ currentUserRole }: Props) {
     setShowForm(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.imageUrl.trim() || !form.description.trim()) {
       alert('Name, icon/emoji, and description are required.'); return;
     }
     if (editingId) {
-      setItems(prev => prev.map(it => it.id === editingId ? { ...it, ...form } : it));
-      if (selectedItem?.id === editingId) setSelectedItem(prev => prev ? { ...prev, ...form } : null);
+      const updated = { ...items.find(it => it.id === editingId)!, ...form };
+      setItems(prev => prev.map(it => it.id === editingId ? updated : it));
+      if (selectedItem?.id === editingId) setSelectedItem(updated);
+      await saveItem(updated);
     } else {
       const newId = 'ecd' + Date.now();
-      setItems(prev => [...prev, { id: newId, ...form } as ECDItem]);
+      const newItem = { id: newId, ...form } as ECDItem;
+      setItems(prev => [...prev, newItem]);
+      await saveItem(newItem);
     }
     setShowForm(false);
     setEditingId(null);
     setForm({ ...BLANK_FORM });
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (!confirm('Delete this ECD item?')) return;
     setItems(prev => prev.filter(it => it.id !== id));
     if (selectedItem?.id === id) setSelectedItem(null);
+    await deleteItem(id);
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-center">
+          <div className="text-6xl mb-4 animate-bounce">📚</div>
+          <p className="text-lg font-black text-slate-600">Loading ECD items...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
 

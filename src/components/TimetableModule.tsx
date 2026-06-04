@@ -11,7 +11,11 @@ const PERIOD_TIMES: Record<number, string> = {
   5: '10:30–11:15', 6: '11:15–12:00', 7: '13:00–13:45', 8: '13:45–14:30',
 };
 const SUBJECTS = ['Mathematics', 'Science', 'English', 'History', 'Geography', 'Kiswahili', 'Religious Studies', 'Physical Education', 'Art & Design', 'Computer Studies', 'Agriculture', 'Home Science'];
-const GRADE_LEVELS = ['Form 1', 'Form 2', 'Form 3', 'Form 4', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+const GRADE_LEVELS = [
+  'ECD',
+  'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7',
+  'Form 1', 'Form 2', 'Form 3', 'Form 4', 'Form 5', 'Form 6',
+];
 const SUBJECT_COLORS: Record<string, string> = {
   'Mathematics': 'bg-indigo-100 text-indigo-800 border-indigo-300',
   'Science': 'bg-emerald-100 text-emerald-800 border-emerald-300',
@@ -47,14 +51,28 @@ interface Props { currentUserRole: string; }
 
 export default function TimetableModule({ currentUserRole }: Props) {
   const [periods, setPeriods] = useState<Period[]>(INITIAL_PERIODS);
-  const [selectedGrade, setSelectedGrade] = useState('Form 3');
+  const [selectedGrade, setSelectedGrade] = useState('Form 1');
   const [isAdding, setIsAdding] = useState(false);
-  const [form, setForm] = useState({ day: 'Monday' as Day, period: 1, subject: 'Mathematics', teacher: '', room: '', gradeLevel: 'Form 3' });
+  const [form, setForm] = useState({ day: 'Monday' as Day, period: 1, subject: 'Mathematics', teacher: '', room: '', gradeLevel: 'Form 1' });
 
   const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator';
   const filtered = periods.filter(p => p.gradeLevel === selectedGrade);
 
   const getCell = (day: Day, period: number) => filtered.find(p => p.day === day && p.period === period);
+
+  // ── DB sync helpers ───────────────────────────────────────────────────────
+  const savePeriod = (p: Period) => {
+    fetch('/api/timetable-periods', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(p),
+    }).catch(err => console.error('Timetable save error:', err));
+  };
+
+  const deletePeriodDb = (id: string) => {
+    fetch(`/api/timetable-periods/${id}`, { method: 'DELETE' })
+      .catch(err => console.error('Timetable delete error:', err));
+  };
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,12 +82,16 @@ export default function TimetableModule({ currentUserRole }: Props) {
     const times = PERIOD_TIMES[form.period].split('–');
     const newP: Period = { id: 'p' + Date.now(), ...form, startTime: times[0], endTime: times[1] };
     setPeriods(prev => [...prev, newP]);
+    savePeriod(newP);
     setIsAdding(false);
     setForm({ day: 'Monday', period: 1, subject: 'Mathematics', teacher: '', room: '', gradeLevel: selectedGrade });
   };
 
   const handleDelete = (id: string) => {
-    if (confirm('Remove this period from the timetable?')) setPeriods(prev => prev.filter(p => p.id !== id));
+    if (confirm('Remove this period from the timetable?')) {
+      setPeriods(prev => prev.filter(p => p.id !== id));
+      deletePeriodDb(id);
+    }
   };
 
   return (

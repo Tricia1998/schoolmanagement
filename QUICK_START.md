@@ -45,7 +45,7 @@ Open browser to: **http://localhost:3000**
 ## 🎯 First Login
 
 ### Default Admin Account
-- **Email**: helena.vance@lyceum.edu
+- **Email**: helena.vance@MwanaLearn.edu
 - **Role**: Administrator
 - **Access**: Full system access
 

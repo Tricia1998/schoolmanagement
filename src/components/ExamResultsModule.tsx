@@ -75,13 +75,21 @@ export default function ExamResultsModule({ students, currentUserRole, activeTer
 
   const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator' || currentUserRole === 'Teacher';
 
-  // Sync selectedTerm whenever the global activeTerm prop changes
-  useEffect(() => {
-    setSelectedTerm(activeTerm);
-    setForm(f => ({ ...f, term: activeTerm }));
-  }, [activeTerm]);
-
   const filtered = results.filter(r => r.term === selectedTerm && r.examType === selectedExamType);
+
+  // ── DB sync helpers ───────────────────────────────────────────────────────
+  const saveExamResult = (r: ExamResult) => {
+    fetch('/api/exam-results', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(r),
+    }).catch(err => console.error('ExamResult save error:', err));
+  };
+
+  const deleteExamResultDb = (id: string) => {
+    fetch(`/api/exam-results/${id}`, { method: 'DELETE' })
+      .catch(err => console.error('ExamResult delete error:', err));
+  };
 
   // Build per-student summary
   const studentSummaries = students.map(s => {
@@ -116,12 +124,22 @@ export default function ExamResultsModule({ students, currentUserRole, activeTer
       teacherName: form.teacherName,
     };
     setResults(prev => [...prev, newR]);
+    saveExamResult(newR);
     setIsAdding(false);
     setForm(f => ({ ...f, studentId: '', score: '', teacherName: '' }));
   };
 
   const selectedStudentResults = selectedStudentId ? filtered.filter(r => r.studentId === selectedStudentId) : [];
   const selectedStudent = students.find(s => s.id === selectedStudentId);
+
+  // Group results by subject
+  const groupedBySubject = selectedStudentResults.reduce((acc, result) => {
+    if (!acc[result.subject]) {
+      acc[result.subject] = [];
+    }
+    acc[result.subject].push(result);
+    return acc;
+  }, {} as Record<string, ExamResult[]>);
 
   return (
     <div className="space-y-6">
@@ -266,28 +284,39 @@ export default function ExamResultsModule({ students, currentUserRole, activeTer
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50">
-                    {selectedStudentResults.map(r => {
-                      const pct = Math.round((r.score / r.maxScore) * 100);
-                      return (
-                        <tr key={r.id} className="hover:bg-slate-50/50">
-                          <td className="px-4 py-2.5 text-sm font-black text-slate-900">{r.subject}</td>
-                          <td className="px-4 py-2.5 text-center text-sm font-mono text-slate-700">{r.score}/{r.maxScore}</td>
-                          <td className="px-4 py-2.5 text-center">
-                            <div className="flex items-center gap-2">
-                              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                <div className={`h-full rounded-full ${pct >= 70 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${pct}%` }} />
-                              </div>
-                              <span className="text-xs font-black text-slate-700 w-8 text-right">{pct}%</span>
-                            </div>
+                    {Object.entries(groupedBySubject).map(([subject, subjectResults]) => (
+                      <React.Fragment key={subject}>
+                        {/* Subject Header */}
+                        <tr className="bg-slate-100">
+                          <td colSpan={6} className="px-4 py-2 text-xs font-black text-slate-700 uppercase tracking-wider">
+                            📚 {subject}
                           </td>
-                          <td className="px-4 py-2.5 text-center">
-                            <span className={`text-sm font-black px-2 py-0.5 rounded-lg ${pct >= 70 ? 'bg-emerald-100 text-emerald-700' : pct >= 50 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>{r.grade}</span>
-                          </td>
-                          <td className="px-4 py-2.5 text-center text-sm font-black text-slate-700">{r.points}</td>
-                          <td className="px-4 py-2.5 text-xs text-slate-500 font-semibold">{r.remarks}</td>
                         </tr>
-                      );
-                    })}
+                        {/* Subject Results */}
+                        {subjectResults.map(r => {
+                          const pct = Math.round((r.score / r.maxScore) * 100);
+                          return (
+                            <tr key={r.id} className="hover:bg-slate-50/50">
+                              <td className="px-4 py-2.5 pl-8 text-sm font-semibold text-slate-600">{r.examType}</td>
+                              <td className="px-4 py-2.5 text-center text-sm font-mono text-slate-700">{r.score}/{r.maxScore}</td>
+                              <td className="px-4 py-2.5 text-center">
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div className={`h-full rounded-full ${pct >= 70 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <span className="text-xs font-black text-slate-700 w-8 text-right">{pct}%</span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-center">
+                                <span className={`text-sm font-black px-2 py-0.5 rounded-lg ${pct >= 70 ? 'bg-emerald-100 text-emerald-700' : pct >= 50 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>{r.grade}</span>
+                              </td>
+                              <td className="px-4 py-2.5 text-center text-sm font-black text-slate-700">{r.points}</td>
+                              <td className="px-4 py-2.5 text-xs text-slate-500 font-semibold">{r.remarks}</td>
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
                   </tbody>
                   <tfoot>
                     <tr className="bg-slate-900 text-white">

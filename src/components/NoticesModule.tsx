@@ -94,6 +94,25 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
     .filter(n => filterCategory === 'All' || n.category === filterCategory)
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || new Date(b.date).getTime() - new Date(a.date).getTime());
 
+  // ── DB sync helpers ───────────────────────────────────────────────────────
+  const saveNotice = (n: Notice) => {
+    fetch('/api/notices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: n.id, title: n.title, body: n.body, category: n.category,
+        targetAudience: n.targetAudience, targetGrade: '',
+        startDate: n.date, endDate: n.expiryDate || n.date,
+        createdBy: n.author, createdAt: new Date().toISOString(),
+      }),
+    }).catch(err => console.error('Notice save error:', err));
+  };
+
+  const deleteNoticeDb = (id: string) => {
+    fetch(`/api/notices/${id}`, { method: 'DELETE' })
+      .catch(err => console.error('Notice delete error:', err));
+  };
+
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title || !form.body) { alert('Title and body are required.'); return; }
@@ -110,12 +129,27 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
       targetAudience: form.targetAudience,
     };
     setNotices(prev => [newN, ...prev]);
+    saveNotice(newN);
     setIsAdding(false);
     setForm({ title: '', body: '', category: 'General', priority: 'Normal', expiryDate: '', targetAudience: 'All' });
   };
 
-  const togglePin = (id: string) => setNotices(prev => prev.map(n => n.id === id ? { ...n, pinned: !n.pinned } : n));
-  const deleteNotice = (id: string) => { if (confirm('Delete this notice?')) setNotices(prev => prev.filter(n => n.id !== id)); };
+  const togglePin = (id: string) => {
+    setNotices(prev => prev.map(n => {
+      if (n.id === id) {
+        const updated = { ...n, pinned: !n.pinned };
+        saveNotice(updated);
+        return updated;
+      }
+      return n;
+    }));
+  };
+  const deleteNotice = (id: string) => {
+    if (confirm('Delete this notice?')) {
+      setNotices(prev => prev.filter(n => n.id !== id));
+      deleteNoticeDb(id);
+    }
+  };
 
   const upcomingEvents = events.filter(e => e.date >= new Date().toISOString().slice(0, 10)).slice(0, 6);
 

@@ -68,9 +68,9 @@ const DEFAULT_TEMPLATES: NotificationTemplate[] = [
 This is a friendly reminder regarding {studentName}'s school fees for this month.
 
 Fee Summary:
-• Total Fees: KES {totalFees:,}
-• Amount Paid: KES {paidFees:,}
-• Outstanding Balance: KES {balance:,}
+• Total Fees: USD {totalFees:,}
+• Amount Paid: USD {paidFees:,}
+• Outstanding Balance: USD {balance:,}
 
 Please ensure payment is made by month-end to avoid any inconvenience.
 
@@ -98,7 +98,7 @@ MwanaLearn Administration`,
 
 URGENT: {studentName}'s school fees are overdue.
 
-Outstanding Balance: KES {balance:,}
+Outstanding Balance: USD {balance:,}
 Due Date: Month End
 
 Please make payment immediately to avoid disruption of services.
@@ -252,6 +252,18 @@ export default function NotificationSystem({ students, currentUserRole, currentU
       
       // Update logs and template
       setLogs(prev => [...newLogs, ...prev]);
+      // Persist logs to DB
+      newLogs.forEach(log => {
+        fetch('/api/notification-logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: log.id, templateId: log.templateId, templateName: template.name,
+            recipient: log.type === 'email' ? log.parentEmail : log.parentPhone,
+            channel: log.type, sentAt: log.sentAt, status: log.status, error: '',
+          }),
+        }).catch(err => console.error('NotifLog save error:', err));
+      });
       setTemplates(prev => prev.map(t => 
         t.id === templateId 
           ? { ...t, lastSent: new Date().toISOString().slice(0, 10), recipientCount: recipients.length }
@@ -271,9 +283,22 @@ export default function NotificationSystem({ students, currentUserRole, currentU
   };
 
   const handleToggleTemplate = (templateId: string) => {
-    setTemplates(prev => prev.map(t => 
-      t.id === templateId ? { ...t, isActive: !t.isActive } : t
-    ));
+    setTemplates(prev => prev.map(t => {
+      if (t.id === templateId) {
+        const updated = { ...t, isActive: !t.isActive };
+        fetch('/api/notification-templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: updated.id, name: updated.name, type: updated.type,
+            subject: updated.subject || '', message: updated.message,
+            targetAudience: 'Parents',
+          }),
+        }).catch(err => console.error('NotifTemplate save error:', err));
+        return updated;
+      }
+      return t;
+    }));
   };
 
   const handleUpdateSettings = (newSettings: Partial<NotificationSettings>) => {
@@ -315,8 +340,8 @@ export default function NotificationSystem({ students, currentUserRole, currentU
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: 'Students with Balance', value: studentsWithBalance.length, color: 'bg-amber-50 text-amber-700 border-amber-200', icon: Users },
-          { label: 'Total Outstanding', value: `KES ${totalOutstanding.toLocaleString()}`, color: 'bg-red-50 text-red-700 border-red-200', icon: DollarSign },
-          { label: 'Average Balance', value: `KES ${Math.round(avgBalance).toLocaleString()}`, color: 'bg-blue-50 text-blue-700 border-blue-200', icon: DollarSign },
+          { label: 'Total Outstanding', value: `$${totalOutstanding.toLocaleString()}`, color: 'bg-red-50 text-red-700 border-red-200', icon: DollarSign },
+          { label: 'Average Balance', value: `$${Math.round(avgBalance).toLocaleString()}`, color: 'bg-blue-50 text-blue-700 border-blue-200', icon: DollarSign },
           { label: 'Auto-Send Status', value: settings.autoSendEnabled ? 'Enabled' : 'Disabled', color: settings.autoSendEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-700 border-slate-200', icon: settings.autoSendEnabled ? Play : Pause },
         ].map(stat => {
           const Icon = stat.icon;
@@ -423,10 +448,10 @@ export default function NotificationSystem({ students, currentUserRole, currentU
                         </div>
                         <div className="text-right flex items-center gap-3">
                           <div>
-                            <p className="font-black text-red-600">KES {balance.toLocaleString()}</p>
+                            <p className="font-black text-red-600">${balance.toLocaleString()}</p>
                             <p className="text-xs text-slate-500">Outstanding</p>
                             <p className="text-xs text-slate-400 mt-1">
-                              KES {(student.paidFees || 0).toLocaleString()} / KES {(student.totalFees || 0).toLocaleString()}
+                              ${(student.paidFees || 0).toLocaleString()} / ${(student.totalFees || 0).toLocaleString()}
                             </p>
                           </div>
                           {onNavigateToFees && (
@@ -616,7 +641,7 @@ export default function NotificationSystem({ students, currentUserRole, currentU
                         </span>
                       </div>
                       <p className="text-sm text-slate-500">{log.type === 'email' ? log.parentEmail : log.parentPhone}</p>
-                      <p className="text-xs text-slate-400">Balance: KES {log.feeBalance.toLocaleString()}</p>
+                      <p className="text-xs text-slate-400">Balance: ${log.feeBalance.toLocaleString()}</p>
                     </div>
                     <div className="text-right text-xs text-slate-500">
                       {new Date(log.sentAt).toLocaleDateString()}

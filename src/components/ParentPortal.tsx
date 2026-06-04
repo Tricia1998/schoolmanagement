@@ -116,7 +116,7 @@ export default function ParentPortal({
       studentId: student.id,
       studentName: student.name,
       recipientName: 'Faculty & Administration',
-      recipientEmail: 'administration@lyceum.edu',
+      recipientEmail: 'administration@MwanaLearn.edu',
       subject: `RE: Parent Note regarding ${student.name} from ${parentAccount.name}`,
       body: parentReply,
       sentAt: new Date().toISOString(),
@@ -324,7 +324,7 @@ export default function ParentPortal({
                   <span className="text-slate-800">{student.gradeLevel}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-xs text-slate-400 uppercase tracking-wider font-mono">Lyceum ID</span>
+                  <span className="text-xs text-slate-400 uppercase tracking-wider font-mono">MwanaLearn ID</span>
                   <span className="text-indigo-600 font-mono font-bold">{student.id}</span>
                 </div>
                 <div className="flex justify-between">
@@ -512,7 +512,7 @@ export default function ParentPortal({
                 <textarea 
                   value={parentReply}
                   onChange={(e) => setParentReply(e.target.value)}
-                  placeholder="Type your message notes here. This will update the Lyceum system immediately so administrators and subject faculty can see your response and update reports card accordingly."
+                  placeholder="Type your message notes here. This will update the MwanaLearn system immediately so administrators and subject faculty can see your response and update reports card accordingly."
                   rows={6}
                   required
                   className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 focus:outline-hidden text-sm font-semibold text-slate-800"
@@ -560,7 +560,7 @@ export default function ParentPortal({
                             {isReply ? 'SENT BY YOU' : 'RECEIVED FROM SCHOOL'}
                           </span>
                           <h4 className="font-bold text-slate-900 text-sm leading-tight">
-                            {isReply ? 'To: Lyceum Faculty' : `From: ${log.recipientName}`}
+                            {isReply ? 'To: MwanaLearn Faculty' : `From: ${log.recipientName}`}
                           </h4>
                           <span className="text-[9px] text-slate-500 font-mono">Dispatched: {new Date(log.sentAt).toLocaleString()}</span>
                         </div>

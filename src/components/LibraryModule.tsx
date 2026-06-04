@@ -155,6 +155,14 @@ export default function LibraryModule({ students, currentUserRole, currentUserNa
       digitalFile: pendingFile ?? undefined,
     };
     setBooks(prev => [...prev, newBook]);
+    fetch('/api/library-books', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: newBook.id, title: newBook.title, author: newBook.author, isbn: newBook.isbn,
+        category: newBook.subject, copies: newBook.copies, available: newBook.availableCopies,
+      }),
+    }).catch(err => console.error('LibraryBook save error:', err));
     setIsAddingBook(false);
     setPendingFile(null);
     setBookForm({ title: '', author: '', isbn: '', subject: 'Mathematics', copies: '1', publisher: '', year: '2024', location: '', description: '' });
@@ -382,7 +390,7 @@ export default function LibraryModule({ students, currentUserRole, currentUserNa
             <table className="w-full min-w-[700px]">
               <thead>
                 <tr className="bg-slate-900 text-white">
-                  {['Student', 'Book', 'Borrowed', 'Due Date', 'Status', 'Fine (KES)', 'Action'].map(h => (
+                  {['Student', 'Book', 'Borrowed', 'Due Date', 'Status', 'Fine (USD)', 'Action'].map(h => (
                     <th key={h} className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-widest">{h}</th>
                   ))}
                 </tr>

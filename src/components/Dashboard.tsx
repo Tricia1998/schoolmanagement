@@ -8,7 +8,11 @@ import {
   AlertTriangle,
   ArrowUpRight,
   TrendingUp,
-  Clock
+  Clock,
+  Fingerprint,
+  Shield,
+  BadgeCheck,
+  Scan,
 } from 'lucide-react';
 
 interface DashboardProps {
@@ -559,6 +563,46 @@ export default function Dashboard({
          </div>
 
        </div>
+
+      {/* ── Biometric Attendance Quick-Launch ─────────────────────────────── */}
+      <div className="bg-slate-900 text-white border-2 border-slate-900 rounded-2xl shadow-[4px_4px_0px_#0f172a] overflow-hidden">
+        <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 bg-indigo-600 rounded-2xl flex items-center justify-center shrink-0 border-2 border-indigo-400 shadow-[3px_3px_0px_#3730a3]">
+              <Fingerprint className="w-7 h-7 text-white" />
+            </div>
+            <div>
+              <h3 className="text-lg font-black tracking-tight">Biometric Attendance System</h3>
+              <p className="text-slate-400 text-sm mt-0.5">Fingerprint · Face recognition · RFID check-in for students and staff</p>
+            </div>
+          </div>
+          <button
+            onClick={() => onNavigate('biometric')}
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase tracking-widest px-6 py-3 rounded-xl border-2 border-indigo-400 shadow-[3px_3px_0px_#3730a3] hover:-translate-y-0.5 transition-all shrink-0"
+          >
+            <Scan className="w-4 h-4" /> Open Scanner
+          </button>
+        </div>
+
+        {/* Quick stats row */}
+        <div className="border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 divide-x divide-slate-800">
+          {[
+            { icon: Users,         label: 'Active Students',   value: students.filter(s => s.status === 'Active').length,                                                        color: 'text-indigo-400' },
+            { icon: CalendarCheck, label: "Today's Check-Ins", value: attendance.filter(r => r.date === new Date().toISOString().slice(0, 10)).length,                           color: 'text-emerald-400' },
+            { icon: BadgeCheck,    label: 'Absent Today',      value: attendance.filter(r => r.date === new Date().toISOString().slice(0, 10) && r.status === 'Absent').length,  color: 'text-red-400' },
+            { icon: Shield,        label: 'Scan Modes',        value: '3 Active',                                                                                                color: 'text-amber-400' },
+          ].map(({ icon: Icon, label, value, color }) => (
+            <div key={label} className="px-5 py-3.5 flex items-center gap-3">
+              <Icon className={`w-4 h-4 ${color} shrink-0`} />
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</p>
+                <p className={`text-lg font-black ${color}`}>{value}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
      </div>
    );
  }

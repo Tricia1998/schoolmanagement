@@ -371,7 +371,7 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
                   <input
                     type="email"
                     required
-                    placeholder="e.g. helena.vance@lyceum.edu"
+                    placeholder="e.g. helena.vance@MwanaLearn.edu"
                     value={emailInput}
                     onChange={(e) => {
                       setEmailInput(e.target.value);
@@ -511,7 +511,7 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
                 <input
                   type="email"
                   required
-                  placeholder="name@lyceum.edu"
+                  placeholder="name@MwanaLearn.edu"
                   value={regEmail}
                   onChange={(e) => {
                     setRegEmail(e.target.value);
@@ -659,7 +659,7 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
                       <input
                         type="email"
                         required
-                        placeholder="e.g. helena.vance@lyceum.edu"
+                        placeholder="e.g. helena.vance@MwanaLearn.edu"
                         value={resetEmail}
                         onChange={(e) => {
                           setResetEmail(e.target.value);

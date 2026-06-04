@@ -73,12 +73,21 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
       fileUrl: '#', fileSize: 1.0, downloads: 0
     };
     setPapers(prev => [newPaper, ...prev]);
+    fetch('/api/past-papers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...newPaper, uploadedAt: new Date().toISOString() }),
+    }).catch(err => console.error('PastPaper save error:', err));
     setIsAddingPaper(false);
     setPaperForm({ title: '', subject: 'Mathematics', examType: 'KCSE', year: '2025', term: '', class: 'Form 4', uploadedBy: currentUserName });
   };
 
   const handleDeletePaper = (id: string) => {
-    if (confirm('Delete this paper?')) setPapers(prev => prev.filter(p => p.id !== id));
+    if (confirm('Delete this paper?')) {
+      setPapers(prev => prev.filter(p => p.id !== id));
+      fetch(`/api/past-papers/${id}`, { method: 'DELETE' })
+        .catch(err => console.error('PastPaper delete error:', err));
+    }
   };
 
   const examTypeBadge = (examType: PastPaper['examType']) => {

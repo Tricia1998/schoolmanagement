@@ -26,7 +26,7 @@ export interface PayrollRecord {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
-const KES = (n: number) => `KES ${n.toLocaleString()}`;
+const USD = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const MONTHS = [
   '2026-05', '2026-04', '2026-03', '2026-02', '2026-01',
@@ -120,8 +120,22 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
   };
 
   const handleMarkPaid = (id: string) => {
-    setRecords(prev => prev.map(r => r.id === id ? { ...r, status: 'Paid', paidDate: new Date().toISOString().slice(0, 10) } : r));
-    if (selectedRecord?.id === id) setSelectedRecord(prev => prev ? { ...prev, status: 'Paid', paidDate: new Date().toISOString().slice(0, 10) } : null);
+    const paidDate = new Date().toISOString().slice(0, 10);
+    setRecords(prev => prev.map(r => r.id === id ? { ...r, status: 'Paid', paidDate } : r));
+    if (selectedRecord?.id === id) setSelectedRecord(prev => prev ? { ...prev, status: 'Paid', paidDate } : null);
+    const record = records.find(r => r.id === id);
+    if (record) {
+      fetch('/api/payroll-records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: record.id, employeeId: record.employeeId, employeeName: record.employeeName,
+          period: record.month, amount: record.netPay, paymentDate: paidDate,
+          status: 'Paid', method: record.paymentMethod,
+          notes: record.mpesaNumber ? `M-Pesa: ${record.mpesaNumber}` : '',
+        }),
+      }).catch(err => console.error('PayrollRecord save error:', err));
+    }
   };
 
   const statusBadge = (status: PayrollRecord['status']) => {
@@ -162,9 +176,9 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
       {/* Summary Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: 'Total Gross Pay', value: KES(totalGross), color: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: TrendingUp },
-          { label: 'Total Net Pay', value: KES(totalNet), color: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: Coins },
-          { label: 'Total Deductions', value: KES(totalDeductions), color: 'bg-red-50 text-red-700 border-red-200', icon: FileText },
+          { label: 'Total Gross Pay', value: USD(totalGross), color: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: TrendingUp },
+          { label: 'Total Net Pay', value: USD(totalNet), color: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: Coins },
+          { label: 'Total Deductions', value: USD(totalDeductions), color: 'bg-red-50 text-red-700 border-red-200', icon: FileText },
           { label: 'Employees', value: `${paidCount} paid / ${pendingCount} pending`, color: 'bg-purple-50 text-purple-700 border-purple-200', icon: Users },
         ].map(stat => {
           const Icon = stat.icon;
@@ -211,9 +225,9 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
                         <div className="text-[10px] text-slate-400 font-semibold">{record.role}</div>
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold text-slate-600">{record.department}</td>
-                      <td className="px-4 py-3 text-sm font-black text-slate-700">{KES(record.basicSalary)}</td>
-                      <td className="px-4 py-3 text-sm font-black text-slate-700">{KES(record.grossPay)}</td>
-                      <td className="px-4 py-3 text-sm font-black text-emerald-700">{KES(record.netPay)}</td>
+                      <td className="px-4 py-3 text-sm font-black text-slate-700">{USD(record.basicSalary)}</td>
+                      <td className="px-4 py-3 text-sm font-black text-slate-700">{USD(record.grossPay)}</td>
+                      <td className="px-4 py-3 text-sm font-black text-emerald-700">{USD(record.netPay)}</td>
                       <td className="px-4 py-3">
                         <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-full border flex items-center gap-1 w-fit ${statusBadge(record.status)}`}>
                           {statusIcon(record.status)} {record.status}
@@ -269,17 +283,17 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-600 font-semibold">Basic Salary</span>
-                      <span className="font-black text-slate-900">{KES(selectedRecord.basicSalary)}</span>
+                      <span className="font-black text-slate-900">{USD(selectedRecord.basicSalary)}</span>
                     </div>
                     {selectedRecord.allowances.map(a => (
                       <div key={a.name} className="flex justify-between text-sm">
                         <span className="text-slate-500 font-semibold">{a.name}</span>
-                        <span className="font-black text-emerald-700">+{KES(a.amount)}</span>
+                        <span className="font-black text-emerald-700">+{USD(a.amount)}</span>
                       </div>
                     ))}
                     <div className="flex justify-between text-sm border-t border-slate-200 pt-1.5 mt-1.5">
                       <span className="font-black text-slate-900">Gross Pay</span>
-                      <span className="font-black text-slate-900">{KES(selectedRecord.grossPay)}</span>
+                      <span className="font-black text-slate-900">{USD(selectedRecord.grossPay)}</span>
                     </div>
                   </div>
                 </div>
@@ -291,12 +305,12 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
                     {selectedRecord.deductions.map(d => (
                       <div key={d.name} className="flex justify-between text-sm">
                         <span className="text-slate-500 font-semibold">{d.name}</span>
-                        <span className="font-black text-red-600">-{KES(d.amount)}</span>
+                        <span className="font-black text-red-600">-{USD(d.amount)}</span>
                       </div>
                     ))}
                     <div className="flex justify-between text-sm border-t border-slate-200 pt-1.5 mt-1.5">
                       <span className="font-black text-slate-900">Total Deductions</span>
-                      <span className="font-black text-red-600">-{KES(selectedRecord.deductions.reduce((s, d) => s + d.amount, 0))}</span>
+                      <span className="font-black text-red-600">-{USD(selectedRecord.deductions.reduce((s, d) => s + d.amount, 0))}</span>
                     </div>
                   </div>
                 </div>
@@ -305,7 +319,7 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
                 <div className="bg-emerald-50 border-2 border-emerald-200 rounded-xl p-4">
                   <div className="flex justify-between items-center">
                     <span className="text-sm font-black text-emerald-900">NET PAY</span>
-                    <span className="text-xl font-black text-emerald-700">{KES(selectedRecord.netPay)}</span>
+                    <span className="text-xl font-black text-emerald-700">{USD(selectedRecord.netPay)}</span>
                   </div>
                   <div className="text-[10px] text-emerald-600 font-semibold mt-1">
                     via {selectedRecord.paymentMethod}
@@ -349,15 +363,15 @@ export default function PayrollModule({ accounts, currentUserRole }: Props) {
           </div>
           <div className="grid grid-cols-3 gap-6 text-center">
             <div>
-              <div className="text-xl font-black text-emerald-400">{KES(totalGross)}</div>
+              <div className="text-xl font-black text-emerald-400">{USD(totalGross)}</div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider font-black mt-0.5">Gross Payroll</div>
             </div>
             <div>
-              <div className="text-xl font-black text-red-400">{KES(totalDeductions)}</div>
+              <div className="text-xl font-black text-red-400">{USD(totalDeductions)}</div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider font-black mt-0.5">Deductions</div>
             </div>
             <div>
-              <div className="text-xl font-black text-white">{KES(totalNet)}</div>
+              <div className="text-xl font-black text-white">{USD(totalNet)}</div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider font-black mt-0.5">Net Payroll</div>
             </div>
           </div>

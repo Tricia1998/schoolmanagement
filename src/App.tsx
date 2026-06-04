@@ -39,6 +39,8 @@ import LiveTutorialModule from './components/LiveTutorialModule';
 import PayrollModule from './components/PayrollModule';
 import NotificationSystem from './components/NotificationSystem';
 import ImportModule from './components/ImportModule';
+import BiometricAttendance from './components/BiometricAttendance';
+import DatabaseViewer from './components/DatabaseViewer';
 import { 
   Users, 
   GraduationCap, 
@@ -74,12 +76,18 @@ import {
   Baby,
   DollarSign,
   Upload,
+  Fingerprint,
+  Database,
 } from 'lucide-react';
 
 export default function App() {
   // Navigation
   const [activeTab, setActiveTab] = useState<string>('dashboard');
-  const [activeTerm, setActiveTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>('Term 1');
+  // Initialize activeTerm from localStorage or default to 'Term 1'
+  const [activeTerm, setActiveTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(() => {
+    const saved = localStorage.getItem('activeTerm');
+    return (saved === 'Term 1' || saved === 'Term 2' || saved === 'Term 3') ? saved : 'Term 1';
+  });
 
   // Database presence states
   const [dbStatus, setDbStatus] = useState<{ connected: boolean; host: string; database: string } | null>(null);
@@ -92,7 +100,7 @@ export default function App() {
     port: '3306',
     user: 'root',
     password: '',
-    database: 'lyceum_school_db'
+    database: 'mwanalearn'
   });
   const [dbErrorMsg, setDbErrorMsg] = useState<string | null>(null);
   const [isTestingDb, setIsTestingDb] = useState(false);
@@ -105,12 +113,12 @@ export default function App() {
       if (saved) return JSON.parse(saved);
     } catch {}
     return {
-      id: 'acc001',
-      name: 'Dr. Helena Vance',
-      role: 'Administrator',
-      initials: 'HV',
-      avatarColor: 'bg-indigo-600 text-white ring-2 ring-indigo-300',
-      email: 'helena.vance@lyceum.edu'
+      id: 'acc_superadmin',
+      name: 'Super Admin',
+      role: 'Super Admin',
+      initials: 'SA',
+      avatarColor: 'bg-fuchsia-700 text-white ring-2 ring-fuchsia-300',
+      email: 'admin@admin.com'
     };
   });
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
@@ -130,9 +138,9 @@ export default function App() {
     position: '',
     department: '',
     hireDate: '2026-01-01',
-    salary: 3800,
+    salary: 0,
     payFrequency: 'Monthly' as PayFrequency,
-    leaveBalance: 24,
+    leaveBalance: 0,
     performanceRating: 4,
     performanceNotes: ''
   });
@@ -146,7 +154,7 @@ export default function App() {
    const [feesSearchQuery, setFeesSearchQuery] = useState('');
    const [selectedFeesStudentId, setSelectedFeesStudentId] = useState<string | null>(null);
    const [payAmountInput, setPayAmountInput] = useState<string>('500');
-   const [billingAmountInput, setBillingAmountInput] = useState<string>('3200');
+   const [billingAmountInput, setBillingAmountInput] = useState<string>('0');
    const [assignments, setAssignments] = useState<Assignment[]>([]);
    const [grades, setGrades] = useState<Grade[]>([]);
    const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
@@ -303,6 +311,23 @@ export default function App() {
 
   // Primary Database Loader
   useEffect(() => {
+    // ── Version-based localStorage flush ──────────────────────────────────
+    // Bumping this version clears all cached placeholder data from old sessions.
+    const DATA_VERSION = 'v4_superadmin_pass';
+    if (localStorage.getItem('sms_data_version') !== DATA_VERSION) {
+      ['sms_students', 'sms_assignments', 'sms_grades', 'sms_attendance',
+       'sms_communications', 'sms_accounts', 'sms_current_user', 'sms_is_logged_in'].forEach(k => localStorage.removeItem(k));
+      localStorage.setItem('sms_data_version', DATA_VERSION);
+    }
+
+    // ── Seed Super Admin password ──────────────────────────────────────────
+    // Always ensure the Super Admin default password is set.
+    // If the admin has changed it via reset-password, their custom value stays.
+    const superAdminKey = 'sms_password_admin@admin.com';
+    if (!localStorage.getItem(superAdminKey)) {
+      localStorage.setItem(superAdminKey, 'admin@123');
+    }
+
     async function initPlatformState() {
       try {
         const response = await fetch('/api/load-all');
@@ -339,7 +364,7 @@ export default function App() {
           setDbStatus({
             connected: data.connected,
             host: data.host || 'localhost',
-            database: data.database || 'lyceum_school_db'
+            database: data.database || 'mwanalearn'
           });
           if (data.host) {
             setDbConfigForm({
@@ -347,7 +372,7 @@ export default function App() {
               port: String(data.port || '3306'),
               user: data.user || 'root',
               password: '',
-              database: data.database || 'lyceum_school_db'
+              database: data.database || 'mwanalearn'
             });
           }
         }
@@ -425,18 +450,16 @@ export default function App() {
   const [isAddingStudent, setIsAddingStudent] = useState(false);
   const [newStudent, setNewStudent] = useState({
     name: '',
-    gradeLevel: '10th Grade',
+    gradeLevel: 'Grade 1',
     gender: 'Female',
     parentName: '',
     parentEmail: '',
     parentPhone: '',
-    medicalConditions: '',
+    status: 'Active' as 'Active' | 'Transferred' | 'Graduated' | 'Withdrawn',
     allergies: '',
+    medicalConditions: '',
     emergencyContact: '',
-    status: 'Active' as 'Active' | 'Transferred' | 'Graduated' | 'Withdrawn'
   });
-
-  // Add Assignment Form States
   const [isAddingAssignment, setIsAddingAssignment] = useState(false);
   const [newAssignment, setNewAssignment] = useState({
     subject: 'Mathematics' as Subject,
@@ -580,9 +603,9 @@ export default function App() {
       position: '',
       department: '',
       hireDate: '2026-01-01',
-      salary: 3800,
+      salary: 0,
       payFrequency: 'Monthly',
-      leaveBalance: 24,
+      leaveBalance: 0,
       performanceRating: 4,
       performanceNotes: ''
     } as any);
@@ -699,6 +722,38 @@ export default function App() {
   };
 
   // Helper calculation formulas
+
+  // Calculate accumulated leave balance (2.5 days per month since hire date)
+  const calculateLeaveBalance = (hireDate: string, usedLeave: number = 0): number => {
+    const hire = new Date(hireDate);
+    const today = new Date();
+    
+    // Calculate months since hire date
+    const monthsDiff = (today.getFullYear() - hire.getFullYear()) * 12 + 
+                       (today.getMonth() - hire.getMonth());
+    
+    // 2.5 days per month accumulated
+    const accumulatedLeave = Math.max(0, monthsDiff * 2.5);
+    
+    // Subtract any used leave
+    return Math.max(0, accumulatedLeave - usedLeave);
+  };
+
+  // Check if ECD Learning tab should be visible for current user
+  const shouldShowECDTab = () => {
+    // Always show for Super Admin, Administrator, and Teacher
+    if (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') {
+      return true;
+    }
+    
+    // For Students, only show if they are in ECD grade
+    if (currentUser.role === 'Student' && currentUser.linkedStudentId) {
+      const linkedStudent = students.find(s => s.id === currentUser.linkedStudentId);
+      return linkedStudent?.gradeLevel === 'ECD';
+    }
+    
+    return false;
+  };
   function calculateStudentAverage(studentId: string): number {
     const studentGrades = grades.filter(g => g.studentId === studentId);
     if (studentGrades.length === 0) return 0;
@@ -934,7 +989,7 @@ export default function App() {
         emergencyContact: newStudent.emergencyContact
       },
       disciplineRecords: [],
-      totalFees: 3200,
+      totalFees: 0,
       paidFees: 0
     };
     setStudents([...students, created]);
@@ -965,7 +1020,7 @@ export default function App() {
     // Reset Form
     setNewStudent({
       name: '',
-      gradeLevel: '10th Grade',
+      gradeLevel: 'Grade 1',
       gender: 'Female',
       parentName: '',
       parentEmail: '',
@@ -1216,7 +1271,7 @@ export default function App() {
       return (
         <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center font-sans p-6" id="applet-loader">
           <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-4" id="loader-spinner"></div>
-          <p className="text-slate-900 font-extrabold text-lg tracking-tight">LYCEUM<span className="text-indigo-600 font-mono">.OS</span></p>
+          <p className="text-slate-900 font-extrabold text-lg tracking-tight">MwanaLearn<span className="text-indigo-600 font-mono">.OS</span></p>
           <p className="text-slate-400 font-bold text-[10px] uppercase tracking-widest mt-1 animate-pulse">Establishing secure multi-profile DB linkages...</p>
         </div>
       );
@@ -1254,6 +1309,7 @@ export default function App() {
               onClick={() => {
                 if (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') {
                   setActiveTerm(term);
+                  localStorage.setItem('activeTerm', term);
                 }
               }}
               title={!(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') ? 'Only administrators can change the active term' : undefined}
@@ -1408,6 +1464,9 @@ export default function App() {
                     <button onClick={() => setActiveTab('attendance')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'attendance' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
                       <Calendar className="w-4 h-4 shrink-0" /> Attendance Tracker
                     </button>
+                    <button onClick={() => setActiveTab('biometric')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'biometric' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                      <Fingerprint className="w-4 h-4 shrink-0" /> Biometric Register
+                    </button>
                     <button onClick={() => setActiveTab('communications')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'communications' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
                       <MessageSquare className="w-4 h-4 shrink-0" /> AI Parent Portal
                     </button>
@@ -1468,7 +1527,7 @@ export default function App() {
                     <Bell className="w-4 h-4 shrink-0" /> Fee Reminders
                   </button>
                 )}
-                {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student') && (
+                {shouldShowECDTab() && (
                   <button onClick={() => setActiveTab('ecd')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'ecd' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
                     <Baby className="w-4 h-4 shrink-0" /> ECD Learning
                   </button>
@@ -1484,6 +1543,11 @@ export default function App() {
                 {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') && (
                   <button onClick={() => setActiveTab('import')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'import' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
                     <Upload className="w-4 h-4 shrink-0" /> Data Import
+                  </button>
+                )}
+                {currentUser.role === 'Super Admin' && (
+                  <button onClick={() => setActiveTab('dbviewer')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'dbviewer' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    <Database className="w-4 h-4 shrink-0" /> DB Viewer
                   </button>
                 )}
               </nav>
@@ -1518,6 +1582,12 @@ export default function App() {
                   id: 'attendance',
                   icon: Calendar,
                   label: 'Attend',
+                  show: (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher')
+                },
+                {
+                  id: 'biometric',
+                  icon: Fingerprint,
+                  label: 'Biometric',
                   show: (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher')
                 },
                 {
@@ -1578,7 +1648,7 @@ export default function App() {
                   id: 'ecd',
                   icon: Baby,
                   label: 'ECD',
-                  show: (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student')
+                  show: shouldShowECDTab()
                 },
                 {
                   id: 'tutorials',
@@ -1711,10 +1781,20 @@ export default function App() {
                     className="w-full p-2 bg-white rounded-lg border border-slate-200 text-xs font-semibold"
                   >
                     <option value="All">All Grades</option>
-                    <option value="9th Grade">9th Grade</option>
-                    <option value="10th Grade">10th Grade</option>
-                    <option value="11th Grade">11th Grade</option>
-                    <option value="12th Grade">12th Grade</option>
+                    <option value="ECD">ECD</option>
+                    <option value="Grade 1">Grade 1</option>
+                    <option value="Grade 2">Grade 2</option>
+                    <option value="Grade 3">Grade 3</option>
+                    <option value="Grade 4">Grade 4</option>
+                    <option value="Grade 5">Grade 5</option>
+                    <option value="Grade 6">Grade 6</option>
+                    <option value="Grade 7">Grade 7</option>
+                    <option value="Form 1">Form 1</option>
+                    <option value="Form 2">Form 2</option>
+                    <option value="Form 3">Form 3</option>
+                    <option value="Form 4">Form 4</option>
+                    <option value="Form 5">Form 5</option>
+                    <option value="Form 6">Form 6</option>
                   </select>
                 </div>
 
@@ -1861,10 +1941,20 @@ export default function App() {
                         onChange={(e) => setNewStudent({...newStudent, gradeLevel: e.target.value})}
                         className="w-full p-3 bg-white rounded-xl border border-slate-200 text-sm font-semibold"
                       >
-                        <option value="9th Grade">9th Grade</option>
-                        <option value="10th Grade">10th Grade</option>
-                        <option value="11th Grade">11th Grade</option>
-                        <option value="12th Grade">12th Grade</option>
+                        <option value="ECD">ECD</option>
+                        <option value="Grade 1">Grade 1</option>
+                        <option value="Grade 2">Grade 2</option>
+                        <option value="Grade 3">Grade 3</option>
+                        <option value="Grade 4">Grade 4</option>
+                        <option value="Grade 5">Grade 5</option>
+                        <option value="Grade 6">Grade 6</option>
+                        <option value="Grade 7">Grade 7</option>
+                        <option value="Form 1">Form 1</option>
+                        <option value="Form 2">Form 2</option>
+                        <option value="Form 3">Form 3</option>
+                        <option value="Form 4">Form 4</option>
+                        <option value="Form 5">Form 5</option>
+                        <option value="Form 6">Form 6</option>
                       </select>
                     </div>
                     <div className="space-y-1">
@@ -2582,6 +2672,20 @@ export default function App() {
           </div>
         )}
 
+        {/* 3B. BIOMETRIC ATTENDANCE REGISTER */}
+        {activeTab === 'biometric' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+          <div className="p-4 sm:p-6" data-biometric-section>
+            <BiometricAttendance
+              students={students}
+              accounts={accounts}
+              currentUserRole={currentUser.role}
+              onStudentAttendanceUpdate={(studentId, status, notes) =>
+                updateAttendanceStatus(studentId, status, notes)
+              }
+            />
+          </div>
+        )}
+
         {/* 4. PARENT COMMUNICATION HUB (AI GENERATOR) */}
             {activeTab === 'communications' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
           <div className="space-y-6" id="communications-view-panel">
@@ -2837,7 +2941,7 @@ export default function App() {
                     </div>
                     <div className="text-center">
                       <p className="text-xs font-black uppercase tracking-widest text-slate-400">Leave Balance</p>
-                      <p className="text-lg font-black text-emerald-600">{currentUser.employeeProfile.leaveBalance} days</p>
+                      <p className="text-lg font-black text-emerald-600">{calculateLeaveBalance(currentUser.employeeProfile.hireDate).toFixed(1)} days</p>
                     </div>
                     <div className="text-center">
                       <p className="text-xs font-black uppercase tracking-widest text-slate-400">Performance</p>
@@ -2922,7 +3026,7 @@ export default function App() {
                     <UserPlus className="text-indigo-600 w-5 h-5 animate-pulse" />
                     Create Different User Account
                   </h3>
-                  <p className="text-xs text-slate-400">Add custom parent, teacher, or authority profile entries to the Lyceum system.</p>
+                  <p className="text-xs text-slate-400">Add custom parent, teacher, or authority profile entries to the MwanaLearn system.</p>
                 </div>
 
                 <div className="space-y-3">
@@ -3029,11 +3133,62 @@ export default function App() {
                         onChange={(e) => setNewAccountForm({...newAccountForm, subjectArea: e.target.value})}
                         className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
                       >
-                        <option value="Mathematics">Mathematics</option>
-                        <option value="Science">Science</option>
-                        <option value="English Literature">English Literature</option>
-                        <option value="History">History</option>
-                        <option value="Biology">Biology</option>
+                        <optgroup label="Core Subjects">
+                          <option value="Mathematics">Mathematics</option>
+                          <option value="English Language">English Language</option>
+                          <option value="English Literature">English Literature</option>
+                          <option value="Shona">Shona</option>
+                          <option value="Ndebele">Ndebele</option>
+                        </optgroup>
+                        <optgroup label="Sciences">
+                          <option value="Science">Combined Science</option>
+                          <option value="Biology">Biology</option>
+                          <option value="Chemistry">Chemistry</option>
+                          <option value="Physics">Physics</option>
+                          <option value="Physical Science">Physical Science</option>
+                        </optgroup>
+                        <optgroup label="Humanities & Social Sciences">
+                          <option value="History">History</option>
+                          <option value="Geography">Geography</option>
+                          <option value="Religious & Moral Education">Religious & Moral Education (RME)</option>
+                          <option value="Divinity">Divinity</option>
+                          <option value="Bible Knowledge">Bible Knowledge</option>
+                        </optgroup>
+                        <optgroup label="Commerce & Business">
+                          <option value="Accounts">Accounts</option>
+                          <option value="Commerce">Commerce</option>
+                          <option value="Business Studies">Business Studies</option>
+                          <option value="Economics">Economics</option>
+                        </optgroup>
+                        <optgroup label="Technical & Vocational">
+                          <option value="Agriculture">Agriculture</option>
+                          <option value="Fashion & Fabrics">Fashion & Fabrics</option>
+                          <option value="Food & Nutrition">Food & Nutrition</option>
+                          <option value="Building Studies">Building Studies</option>
+                          <option value="Technical Graphics">Technical Graphics</option>
+                          <option value="Woodwork">Woodwork</option>
+                          <option value="Metalwork">Metalwork</option>
+                        </optgroup>
+                        <optgroup label="Arts & Languages">
+                          <option value="Art & Design">Art & Design</option>
+                          <option value="Music">Music</option>
+                          <option value="French">French</option>
+                          <option value="Portuguese">Portuguese</option>
+                        </optgroup>
+                        <optgroup label="Technology & Computing">
+                          <option value="Computer Science">Computer Science</option>
+                          <option value="Information Technology">Information Technology</option>
+                        </optgroup>
+                        <optgroup label="Physical Education">
+                          <option value="Physical Education">Physical Education (PE)</option>
+                          <option value="Sports">Sports & Games</option>
+                        </optgroup>
+                        <optgroup label="Primary School Subjects">
+                          <option value="General Primary">General Primary Education</option>
+                          <option value="ECD">Early Childhood Development (ECD)</option>
+                          <option value="Environmental Science">Environmental Science</option>
+                          <option value="Mass Displays">Mass Displays</option>
+                        </optgroup>
                       </select>
                     </div>
                   )}
@@ -3214,7 +3369,7 @@ export default function App() {
                                   <div>Pay Period</div>
                                   <div className="text-right text-slate-900 font-semibold">{acc.employeeProfile.payFrequency}</div>
                                   <div>Leave Balance</div>
-                                  <div className="text-right text-slate-900 font-semibold">{acc.employeeProfile.leaveBalance} days</div>
+                                  <div className="text-right text-slate-900 font-semibold">{calculateLeaveBalance(acc.employeeProfile.hireDate).toFixed(1)} days</div>
                                   <div>Performance</div>
                                   <div className="text-right text-slate-900 font-semibold">{acc.employeeProfile.performanceRating}/5</div>
                                 </div>
@@ -3265,7 +3420,66 @@ export default function App() {
                                     Generate Payroll
                                   </button>
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveTab('biometric');
+                                    // Scroll to biometric attendance after a brief delay
+                                    setTimeout(() => {
+                                      const biometricSection = document.querySelector('[data-biometric-section]');
+                                      if (biometricSection) {
+                                        biometricSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                      }
+                                    }, 100);
+                                  }}
+                                  className="w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all flex items-center justify-center gap-1.5"
+                                >
+                                  <Fingerprint className="w-3.5 h-3.5" />
+                                  Enroll Biometric
+                                </button>
                               </div>
+                            )}
+
+                            {/* Biometric enrollment button for students */}
+                            {acc.role === 'Student' && acc.linkedStudentId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab('biometric');
+                                  // Scroll to biometric attendance after a brief delay
+                                  setTimeout(() => {
+                                    const biometricSection = document.querySelector('[data-biometric-section]');
+                                    if (biometricSection) {
+                                      biometricSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                    }
+                                  }, 100);
+                                }}
+                                className="w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all flex items-center justify-center gap-1.5 mt-3"
+                              >
+                                <Fingerprint className="w-3.5 h-3.5" />
+                                Enroll Biometric
+                              </button>
+                            )}
+
+                            {/* Biometric enrollment button for parents */}
+                            {acc.role === 'Parent' && acc.linkedStudentId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab('biometric');
+                                  // Scroll to biometric attendance after a brief delay
+                                  setTimeout(() => {
+                                    const biometricSection = document.querySelector('[data-biometric-section]');
+                                    if (biometricSection) {
+                                      biometricSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                    }
+                                  }, 100);
+                                }}
+                                className="w-full px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-black uppercase rounded-xl border border-indigo-200 hover:border-indigo-300 transition-all flex items-center justify-center gap-1.5 mt-3"
+                              >
+                                <Fingerprint className="w-3.5 h-3.5" />
+                                View Biometric
+                              </button>
                             )}
                           </div>
                         </div>
@@ -3328,28 +3542,13 @@ export default function App() {
                 >
                   🖨️ Print Billing Ledger PDF
                 </button>
-                <button 
-                  type="button"
-                  onClick={() => {
-                    if (confirm("Setting standard billing will align all students' total tuition invoice amount to KES 3,200. Proceed?")) {
-                      const updated = students.map(st => ({ ...st, totalFees: 3200 }));
-                      setStudents(updated);
-                      // Save all back to db
-                      updated.forEach(st => saveStudent(st));
-                      alert("All student billing records standardized to KES 3,200 successfully.");
-                    }
-                  }}
-                  className="bg-white hover:bg-slate-50 text-slate-900 text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-2xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all text-center cursor-pointer"
-                >
-                  Standardize Invoices (KES 3,200)
-                </button>
               </div>
             </div>
 
             {/* Financial Summary KPI Cards */}
             {(() => {
-              const billedTotal = students.reduce((sum, s) => sum + (s.totalFees ?? 3200), 0);
-              const collectedTotal = students.reduce((sum, s) => sum + (s.paidFees ?? 1500), 0);
+              const billedTotal = students.reduce((sum, s) => sum + (s.totalFees ?? 0), 0);
+              const collectedTotal = students.reduce((sum, s) => sum + (s.paidFees ?? 0), 0);
               const arrearsTotal = Math.max(0, billedTotal - collectedTotal);
               const collectedRate = billedTotal > 0 ? Math.round((collectedTotal / billedTotal) * 100) : 100;
 
@@ -3357,19 +3556,19 @@ export default function App() {
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4" id="fees-stats-grid">
                   <div className="bg-white p-5 rounded-3xl border-2 border-slate-900 shadow-[3px_3px_0px_#0f172a] space-y-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Tuition Billed</span>
-                    <p className="text-3xl font-black text-slate-900">KES {billedTotal.toLocaleString()}</p>
+                    <p className="text-3xl font-black text-slate-900">${billedTotal.toLocaleString()}</p>
                     <span className="text-[9px] font-mono font-black text-indigo-600 uppercase">Gross Accounts Receivable</span>
                   </div>
                   
                   <div className="bg-emerald-50 p-5 rounded-3xl border-2 border-slate-900 shadow-[3px_3px_0px_#0f172a] space-y-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-emerald-800">Payments Posted</span>
-                    <p className="text-3xl font-black text-emerald-950">KES {collectedTotal.toLocaleString()}</p>
+                    <p className="text-3xl font-black text-emerald-950">${collectedTotal.toLocaleString()}</p>
                     <span className="text-[9px] font-mono font-black text-emerald-700 uppercase">Net Realized Cash Flows</span>
                   </div>
 
                   <div className="bg-rose-50 p-5 rounded-3xl border-2 border-slate-900 shadow-[3px_3px_0px_#0f172a] space-y-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-rose-800">Outstanding Arrears</span>
-                    <p className="text-3xl font-black text-rose-950">KES {arrearsTotal.toLocaleString()}</p>
+                    <p className="text-3xl font-black text-rose-950">${arrearsTotal.toLocaleString()}</p>
                     <span className="text-[9px] font-mono font-black text-rose-700 uppercase">Outstanding Balances Due</span>
                   </div>
 
@@ -3460,8 +3659,8 @@ export default function App() {
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
                       const filteredStudents = students.filter(st => {
-                        const total = st.totalFees ?? 3200;
-                        const paid = st.paidFees ?? 1500;
+                        const total = st.totalFees ?? 0;
+                        const paid = st.paidFees ?? 0;
                         const arrears = Math.max(0, total - paid);
 
                         const matchesStatus = 
@@ -3484,8 +3683,8 @@ export default function App() {
                       }
 
                       return filteredStudents.map(st => {
-                        const total = st.totalFees ?? 3200;
-                        const paid = st.paidFees ?? 1500;
+                        const total = st.totalFees ?? 0;
+                        const paid = st.paidFees ?? 0;
                         const arrears = Math.max(0, total - paid);
 
                         return (
@@ -3504,7 +3703,7 @@ export default function App() {
                               ${paid.toLocaleString()}
                             </td>
                             <td className="px-6 py-4 text-right font-mono font-black text-rose-600 text-xs">
-                              KES {arrears.toLocaleString()}
+                              ${arrears.toLocaleString()}
                             </td>
                             <td className="px-6 py-4 text-center">
                               {arrears <= 0 ? (
@@ -3552,8 +3751,8 @@ export default function App() {
             {selectedFeesStudentId && (() => {
               const selectedStudent = students.find(s => s.id === selectedFeesStudentId);
               if (!selectedStudent) return null;
-              const totalFees = selectedStudent.totalFees ?? 3200;
-              const paidFees = selectedStudent.paidFees ?? 1500;
+              const totalFees = selectedStudent.totalFees ?? 0;
+              const paidFees = selectedStudent.paidFees ?? 0;
 
               return (
                 <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
@@ -3581,7 +3780,7 @@ export default function App() {
 
                       {/* Adjust Invoiced Billing Form */}
                       <div className="space-y-1.5 font-sans">
-                        <label className="text-[10px] uppercase tracking-widest font-black text-slate-400">Total Term Invoice (KES)</label>
+                        <label className="text-[10px] uppercase tracking-widest font-black text-slate-400">Total Term Invoice (USD)</label>
                         <input
                           type="number"
                           value={billingAmountInput}
@@ -3592,7 +3791,7 @@ export default function App() {
 
                       {/* Log payments form */}
                       <div className="space-y-2 pt-2 border-t border-slate-100 font-sans">
-                        <label className="text-[10px] uppercase tracking-widest font-black text-slate-400">Record a New Payment (KES)</label>
+                        <label className="text-[10px] uppercase tracking-widest font-black text-slate-400">Record a New Payment (USD)</label>
                         <div className="flex gap-2">
                           <input
                             type="number"
@@ -3617,7 +3816,7 @@ export default function App() {
                               };
                               setStudents(prev => prev.map(s => s.id === selectedFeesStudentId ? updatedStudent : s));
                               saveStudent(updatedStudent);
-                              alert(`Payment transaction of KES ${amt.toLocaleString()} posted successfully!`);
+                              alert(`Payment transaction of $${amt.toLocaleString()} posted successfully!`);
                               setSelectedFeesStudentId(null);
                             }}
                             className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 border-2 border-slate-950 shadow-xs rounded-xl cursor-pointer"
@@ -3703,7 +3902,7 @@ export default function App() {
             )}
 
             {/* 12. ECD LEARNING CENTER */}
-            {activeTab === 'ecd' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student') && (
+            {activeTab === 'ecd' && shouldShowECDTab() && (
               <ECDModule currentUserRole={currentUser.role} />
             )}
 
@@ -3747,6 +3946,11 @@ export default function App() {
                   }).catch(() => {});
                 }}
               />
+            )}
+
+            {/* 18. DATABASE VIEWER */}
+            {activeTab === 'dbviewer' && currentUser.role === 'Super Admin' && (
+              <DatabaseViewer />
             )}
 
             </div>{/* end page content */}
@@ -3888,7 +4092,7 @@ export default function App() {
                       className="w-full px-3 py-2 border-2 border-slate-200 focus:border-slate-900 rounded-xl outline-hidden text-xs font-bold"
                       value={dbConfigForm.database}
                       onChange={(e) => setDbConfigForm({ ...dbConfigForm, database: e.target.value })}
-                      placeholder="e.g. lyceum_school_db"
+                      placeholder="e.g. mwanalearn"
                     />
                   </div>
                 </div>
@@ -3928,7 +4132,7 @@ export default function App() {
         </div>
         <div className="text-xs text-slate-500 font-mono">
           <span>Active Session ID: 9028-LV</span>
-          <span className="block mt-1">Authorized User: Dr. Helena Vance</span>
+          <span className="block mt-1">Authorized User: {currentUser.name}</span>
         </div>
       </footer>
 
@@ -3987,12 +4191,12 @@ export default function App() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="w-10 h-10 rounded-lg bg-indigo-600 border-2 border-slate-900 flex items-center justify-center font-black text-white text-xl">L</span>
-                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">LYCEUM INTERNATIONAL ACADEMY</h2>
+                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">MwanaLearn INTERNATIONAL ACADEMY</h2>
                       </div>
                       <p className="text-xs text-slate-400 font-bold font-mono uppercase tracking-wider">Office of Academic Registrars & Records</p>
                       <p className="text-[10px] text-slate-400 leading-normal">
                         100 Academy Circle Way, Suite 400 • Boston, MA 02108<br />
-                        registries@lyceum.edu • (555) 512-0050
+                        registries@MwanaLearn.edu • (555) 512-0050
                       </p>
                     </div>
                     <div className="text-right space-y-1 shrink-0">
@@ -4014,7 +4218,7 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <span className="text-[8px] font-black uppercase tracking-wider text-slate-400 font-mono">Academic Cohort</span>
-                      <p className="text-sm font-black text-slate-800">{student.gradeLevel || '10th Grade'}</p>
+                      <p className="text-sm font-black text-slate-800">{student.gradeLevel || 'Grade 1'}</p>
                     </div>
                     <div className="space-y-1">
                       <span className="text-[8px] font-black uppercase tracking-wider text-slate-400 font-mono">Overall Average GPA</span>
@@ -4108,13 +4312,13 @@ export default function App() {
                     <div className="space-y-1 text-center sm:text-left">
                       <span className="text-[8px] font-black uppercase tracking-wider text-slate-400 font-mono">Certification of Authenticity</span>
                       <p className="text-[10px] text-slate-500 max-w-sm leading-relaxed font-semibold">
-                        This transcription report has been vetted and processed automatically from the Lyceum Secure Database. Any alterations void this document.
+                        This transcription report has been vetted and processed automatically from the MwanaLearn Secure Database. Any alterations void this document.
                       </p>
                     </div>
                     
                     <div className="flex gap-8 items-center shrink-0">
                       <div className="w-16 h-16 rounded-full border-4 border-dashed border-indigo-600/30 flex items-center justify-center text-center font-black text-[9px] text-indigo-600/40 rotate-12 select-none leading-none tracking-tighter">
-                        LYCEUM<br />ACADEMY<br />SEAL
+                        MwanaLearn<br />ACADEMY<br />SEAL
                       </div>
                       
                       <div className="space-y-1 text-center font-mono text-[10px] text-slate-800 shrink-0 w-36">
@@ -4134,8 +4338,8 @@ export default function App() {
               const student = students.find(s => s.id === printDoc.studentId);
               if (!student) return <div className="p-12 text-center text-slate-400">Student context not found.</div>;
               
-              const total = student.totalFees ?? 3200;
-              const paid = student.paidFees ?? 1500;
+              const total = student.totalFees ?? 0;
+              const paid = student.paidFees ?? 0;
               const arrears = Math.max(0, total - paid);
               
               return (
@@ -4145,12 +4349,12 @@ export default function App() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="w-10 h-10 rounded-lg bg-indigo-600 border-2 border-slate-900 flex items-center justify-center font-black text-white text-xl font-mono">$</span>
-                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">LYCEUM INTERNATIONAL SCHOOL</h2>
+                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">MwanaLearn INTERNATIONAL SCHOOL</h2>
                       </div>
                       <p className="text-xs text-slate-400 font-bold font-mono uppercase tracking-wider">Office of Accounts & Bursar Administration</p>
                       <p className="text-[10px] text-slate-400 leading-normal">
                         100 Academy Circle Way, Suite 400 • Boston, MA 02108<br />
-                        billing-accounts@lyceum.edu • (555) 512-0050
+                        billing-accounts@MwanaLearn.edu • (555) 512-0050
                       </p>
                     </div>
                     <div className="text-right space-y-1 shrink-0">
@@ -4173,7 +4377,7 @@ export default function App() {
                       <span className="text-[8px] font-black uppercase tracking-wider text-slate-400 font-mono block">STUDENT BENEFICIARY</span>
                       <p className="font-black text-slate-950 text-sm leading-tight">{student.name}</p>
                       <p className="text-slate-500 font-mono text-[11px] mt-1">Student ID: <span className="font-bold text-indigo-600 font-mono">{student.id.toUpperCase()}</span></p>
-                      <p className="text-slate-500 font-mono text-[11px]">Enrolled grade: {student.gradeLevel || '10th Grade'}</p>
+                      <p className="text-slate-500 font-mono text-[11px]">Enrolled grade: {student.gradeLevel || 'Grade 1'}</p>
                     </div>
                   </div>
 
@@ -4243,7 +4447,7 @@ export default function App() {
                                 Net Remaining Arrears Due
                               </td>
                               <td className="px-5 py-4 text-right font-mono font-black text-rose-600 border-t-2 border-slate-900 text-lg">
-                                KES {arrears.toLocaleString()}.00
+                                ${arrears.toLocaleString()}.00
                               </td>
                             </tr>
                           ) : (
@@ -4292,7 +4496,7 @@ export default function App() {
                     <div className="space-y-1 text-center sm:text-left">
                       <span className="text-[8px] font-black uppercase tracking-wider text-slate-400 font-mono">Bursar Ledger Audit Certification</span>
                       <p className="text-[9px] text-slate-500 max-w-sm leading-relaxed font-semibold">
-                        This document represents a formal statement of records from the Lyceum Accounts Ledger. Keep this digital transcript for record validation.
+                        This document represents a formal statement of records from the MwanaLearn Accounts Ledger. Keep this digital transcript for record validation.
                       </p>
                     </div>
                     
@@ -4316,7 +4520,7 @@ export default function App() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="w-10 h-10 rounded-lg bg-indigo-600 border-2 border-slate-900 flex items-center justify-center font-black text-white text-xl">L</span>
-                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">LYCEUM ACADEMIC MATRIX LEDGER</h2>
+                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">MwanaLearn ACADEMIC MATRIX LEDGER</h2>
                       </div>
                       <p className="text-xs text-slate-400 font-bold font-mono uppercase tracking-wider font-semibold">Class Cohort Complete Gradebook Summary</p>
                     </div>
@@ -4345,7 +4549,7 @@ export default function App() {
                             <tr key={s.id} className="hover:bg-slate-50/50">
                               <td className="px-5 py-4 font-bold text-slate-950 font-sans text-xs">{s.name}</td>
                               <td className="px-5 py-4 text-indigo-600 font-bold text-xs">{s.id.toUpperCase()}</td>
-                              <td className="px-5 py-4 text-slate-500 text-xs">{s.gradeLevel || '10th Grade'}</td>
+                              <td className="px-5 py-4 text-slate-500 text-xs">{s.gradeLevel || 'Grade 1'}</td>
                               <td className="px-5 py-4 text-center text-sm font-bold">{avg}%</td>
                               <td className={`px-5 py-4 text-right font-black text-sm ${avg >= 85 ? 'text-emerald-600' : 'text-slate-900'}`}>{ltr}</td>
                             </tr>
@@ -4358,11 +4562,11 @@ export default function App() {
                   {/* Principal block */}
                   <div className="pt-8 border-t border-slate-200 flex justify-between items-end">
                     <div className="text-xs text-slate-400 font-semibold">
-                      Academic Ledger verification: Lyceum Administrator Dr. Helena Vance
+                      Academic Ledger verification: {currentUser.name}
                     </div>
                     <div className="space-y-1 text-center font-mono text-[10px] text-slate-850 shrink-0 w-40">
                       <div className="border-b border-slate-900 h-6"></div>
-                      <p className="font-bold">Helena Vance</p>
+                      <p className="font-bold">{currentUser.name}</p>
                       <p className="text-[8px] text-slate-400 uppercase font-semibold leading-none mt-0.5">Verified Registrar Seal</p>
                     </div>
                   </div>
@@ -4372,8 +4576,8 @@ export default function App() {
 
             {/* 4D. COMPLETE TUITION BILLING LEDGER */}
             {printDoc.type === 'billing-ledger' && (() => {
-              const billedTotal = students.reduce((sum, s) => sum + (s.totalFees ?? 3200), 0);
-              const collectedTotal = students.reduce((sum, s) => sum + (s.paidFees ?? 1500), 0);
+              const billedTotal = students.reduce((sum, s) => sum + (s.totalFees ?? 0), 0);
+              const collectedTotal = students.reduce((sum, s) => sum + (s.paidFees ?? 0), 0);
               const arrearsTotal = Math.max(0, billedTotal - collectedTotal);
 
               return (
@@ -4383,7 +4587,7 @@ export default function App() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="w-10 h-10 rounded-lg bg-indigo-600 border-2 border-slate-900 flex items-center justify-center font-black text-white text-xl font-mono">$</span>
-                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">LYCEUM TUITION BILLING LEDGER</h2>
+                        <h2 className="text-2xl font-black tracking-tighter text-slate-900">MwanaLearn TUITION BILLING LEDGER</h2>
                       </div>
                       <p className="text-xs text-slate-400 font-bold font-mono uppercase tracking-wider font-semibold">Gross School Accounts Receivable & Outstanding Arrears</p>
                     </div>
@@ -4405,7 +4609,7 @@ export default function App() {
                     </div>
                     <div className="border-l border-slate-200">
                       <span className="text-[8px] font-black uppercase tracking-wider text-slate-400 block mb-1">Outstanding Balance</span>
-                      <p className="text-xl font-black text-rose-600">KES {arrearsTotal.toLocaleString()}.00</p>
+                      <p className="text-xl font-black text-rose-600">${arrearsTotal.toLocaleString()}.00</p>
                     </div>
                   </div>
 
@@ -4415,7 +4619,7 @@ export default function App() {
                       <thead className="bg-slate-100 border-b-2 border-slate-900 text-[10px] font-black text-slate-500 uppercase tracking-widest">
                         <tr>
                           <th className="px-5 py-3">Student / Primary Sponsor</th>
-                          <th className="px-5 py-3">Lyceum ID</th>
+                          <th className="px-5 py-3">MwanaLearn ID</th>
                           <th className="px-5 py-3 text-right">Billed Invoice</th>
                           <th className="px-5 py-3 text-right">Credit Posted</th>
                           <th className="px-5 py-3 text-right">Outstanding Arrears</th>
@@ -4424,8 +4628,8 @@ export default function App() {
                       </thead>
                       <tbody className="divide-y divide-slate-200 font-semibold font-mono">
                         {students.map(s => {
-                          const total = s.totalFees ?? 3200;
-                          const paid = s.paidFees ?? 1500;
+                          const total = s.totalFees ?? 0;
+                          const paid = s.paidFees ?? 0;
                           const arrears = Math.max(0, total - paid);
                           return (
                             <tr key={s.id} className="hover:bg-slate-50/50">
@@ -4434,9 +4638,9 @@ export default function App() {
                                 <span className="text-[9px] text-slate-400 font-semibold font-sans">Parent: {s.parentName}</span>
                               </td>
                               <td className="px-5 py-4 text-xs font-bold font-mono">{s.id.toUpperCase()}</td>
-                              <td className="px-5 py-4 text-right text-xs text-slate-850 font-bold">KES {total.toLocaleString()}</td>
-                              <td className="px-5 py-4 text-right text-xs text-emerald-600 font-bold">KES {paid.toLocaleString()}</td>
-                              <td className={`px-5 py-4 text-right text-xs font-black ${arrears > 0 ? 'text-rose-600' : 'text-slate-400'}`}>KES {arrears.toLocaleString()}</td>
+                              <td className="px-5 py-4 text-right text-xs text-slate-850 font-bold">${total.toLocaleString()}</td>
+                              <td className="px-5 py-4 text-right text-xs text-emerald-600 font-bold">${paid.toLocaleString()}</td>
+                              <td className={`px-5 py-4 text-right text-xs font-black ${arrears > 0 ? 'text-rose-600' : 'text-slate-400'}`}>${arrears.toLocaleString()}</td>
                               <td className="px-5 py-4 text-center">
                                 {arrears <= 0 ? (
                                   <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded text-[8px] font-black font-mono">Paid</span>
@@ -4454,11 +4658,11 @@ export default function App() {
                   {/* Bottom stamp */}
                   <div className="pt-8 border-t border-slate-200 flex justify-between items-end">
                     <div className="text-xs text-slate-400 font-semibold">
-                      Accounts Ledger auditing: Lyceum Bursar, Helena Vance
+                      Accounts Ledger auditing: {currentUser.name}
                     </div>
                     <div className="space-y-1 text-center font-mono text-[10px] text-slate-850 shrink-0 w-42">
                       <div className="border-b border-slate-900 h-6"></div>
-                      <p className="font-bold">Helena Vance</p>
+                      <p className="font-bold">{currentUser.name}</p>
                       <p className="text-[8px] text-slate-400 uppercase font-semibold leading-none mt-0.5">Authorizing Bursar Seal</p>
                     </div>
                   </div>

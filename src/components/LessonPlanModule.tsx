@@ -120,6 +120,18 @@ export default function LessonPlanModule({ currentUserRole, currentUserName }: P
       };
 
       setPlans(prev => [newPlan, ...prev]);
+      fetch('/api/lesson-plans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: newPlan.id, subject: newPlan.subject, topic: newPlan.topic,
+          gradeLevel: newPlan.class, objectives: newPlan.objectives.join('\n'),
+          materials: newPlan.materials.join('\n'),
+          activities: newPlan.mainActivity, assessment: newPlan.assessment,
+          duration: newPlan.duration, createdBy: newPlan.createdBy,
+          createdAt: newPlan.createdAt,
+        }),
+      }).catch(err => console.error('LessonPlan save error:', err));
       setIsGenerating(false);
       setSelectedPlan(newPlan);
       setAiForm({ subject: 'Mathematics', class: 'Form 3', topic: '', duration: '80', objectives: '' });
@@ -131,6 +143,8 @@ export default function LessonPlanModule({ currentUserRole, currentUserName }: P
     if (confirm('Delete this lesson plan?')) {
       setPlans(prev => prev.filter(p => p.id !== id));
       if (selectedPlan?.id === id) setSelectedPlan(null);
+      fetch(`/api/lesson-plans/${id}`, { method: 'DELETE' })
+        .catch(err => console.error('LessonPlan delete error:', err));
     }
   };
 
