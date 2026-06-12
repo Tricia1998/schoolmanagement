@@ -298,12 +298,13 @@ function FaceVerificationCamera({ enrolledPhoto, enrolledDescriptor, personName,
     if (!ready || phase !== 'live') return;
     setPhase('analyzing');
 
-    // Capture snapshot
+    // Capture snapshot — IMPORTANT: use local variable, not state
     const v = videoRef.current!;
     const snap = document.createElement('canvas');
     snap.width = v.videoWidth || 640; snap.height = v.videoHeight || 480;
     snap.getContext('2d')!.drawImage(v, 0, 0);
-    setCaptured(snap.toDataURL('image/jpeg', 0.85));
+    const capturedDataUrl = snap.toDataURL('image/jpeg', 0.85);
+    setCaptured(capturedDataUrl); // Update state for display only
 
     let totalScore = 0;
     let hardFail = false;
@@ -330,7 +331,7 @@ function FaceVerificationCamera({ enrolledPhoto, enrolledDescriptor, personName,
       // ── STEP 2: Face Detection ─────────────────────────────────────────
       setStep('detection', { status: 'running', detail: 'Running TinyFaceDetector CNN…' });
       await new Promise(r => setTimeout(r, 500));
-      const liveImg = await loadImage(captured!);
+      const liveImg = await loadImage(capturedDataUrl); // Use local variable, not state
       const liveDetection = await faceapi.detectSingleFace(
         liveImg, 
         new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 })
@@ -768,11 +769,25 @@ export default function BiometricAttendance({ students, accounts, currentUserRol
 
   // ── Persist enrollment to server ──────────────────────────────────────────
   const persistEnrollment = (enr: BiometricEnrollment) => {
+    const photoSize = enr.facePhoto ? Math.round(enr.facePhoto.length / 1024) : 0;
+    console.log(`💾 Saving enrollment: ${enr.personName} | photo=${photoSize}KB | descriptor=${enr.faceDescriptor ? enr.faceDescriptor.length + 'D' : 'none'}`);
     fetch('/api/biometric-enrollments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(enr),
-    }).catch(err => console.error('Enrollment save error:', err));
+    })
+    .then(res => {
+      if (!res.ok) {
+        return res.json().then(e => { throw new Error(e.error || `HTTP ${res.status}`); });
+      }
+      return res.json();
+    })
+    .then(data => {
+      if (data.success) {
+        console.log(`✅ Enrollment saved: ${enr.personName}`);
+      }
+    })
+    .catch(err => console.error('❌ Enrollment save error:', err.message));
   };
 
   const deleteEnrollmentFromServer = (personId: string) => {
@@ -825,7 +840,11 @@ export default function BiometricAttendance({ students, accounts, currentUserRol
   };
 
   const confirmEnrollment = () => {
-    if (!enrollingId || enrollScanStep !== 'done') return;
+    if (!enrollingId) return;
+    // Allow confirmation if: scan is done OR face-only with photo captured
+    const faceOnlyReady = enrollModes.length === 1 && enrollModes[0] === 'face' && capturedImage;
+    if (enrollScanStep !== 'done' && !faceOnlyReady) return;
+    
     const student = students.find(s => s.id === enrollingId);
     const staff   = staffAccounts.find(a => a.id === enrollingId);
     const person  = student || staff;
@@ -1199,23 +1218,32 @@ export default function BiometricAttendance({ students, accounts, currentUserRol
                     const checked = checkedInToday.has(p.id);
                     const enrolled = isEnrolled(p.id);
                     return (
-                      <button key={p.id} onClick={() => triggerScan(p.id)} disabled={isProcessing || !enrolled}
-                        className={`flex items-center gap-2.5 p-3 rounded-xl border-2 text-left transition-all hover:-translate-y-0.5 disabled:opacity-50
-                          ${!enrolled ? 'border-amber-200 bg-amber-50/30' : checked ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white hover:border-indigo-400'}`}>
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-xs shrink-0 relative
-                          ${p.type === 'student' ? 'bg-indigo-100 text-indigo-700' : 'bg-purple-100 text-purple-700'}`}>
-                          {p.name.slice(0, 2).toUpperCase()}
-                          {enrolled && <BadgeCheck className="absolute -top-1 -right-1 w-3.5 h-3.5 text-emerald-600 bg-white rounded-full" />}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-slate-900 truncate">{p.name}</p>
-                          <p className="text-[9px] text-slate-400 font-mono truncate">{p.label}</p>
-                          {!enrolled && <p className="text-[8px] text-amber-600 font-black uppercase mt-0.5">Not Enrolled</p>}
-                        </div>
-                        {checked && <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0 ml-auto" />}
-                        {!checked && enrolled && <Fingerprint className="w-3.5 h-3.5 text-slate-300 shrink-0 ml-auto" />}
-                        {!enrolled && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0 ml-auto" />}
-                      </button>
+                      <div key={p.id} className="relative">
+                        <button onClick={() => triggerScan(p.id)} disabled={isProcessing || !enrolled}
+                          className={`w-full flex items-center gap-2.5 p-3 rounded-xl border-2 text-left transition-all hover:-translate-y-0.5 disabled:opacity-50
+                            ${!enrolled ? 'border-amber-200 bg-amber-50/30' : checked ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white hover:border-indigo-400'}`}>
+                          <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-xs shrink-0 relative
+                            ${p.type === 'student' ? 'bg-indigo-100 text-indigo-700' : 'bg-purple-100 text-purple-700'}`}>
+                            {p.name.slice(0, 2).toUpperCase()}
+                            {enrolled && <BadgeCheck className="absolute -top-1 -right-1 w-3.5 h-3.5 text-emerald-600 bg-white rounded-full" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-black text-slate-900 truncate">{p.name}</p>
+                            <p className="text-[9px] text-slate-400 font-mono truncate">{p.label}</p>
+                            {!enrolled && <p className="text-[8px] text-amber-600 font-black uppercase mt-0.5">Not Enrolled</p>}
+                          </div>
+                          {checked && <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />}
+                          {!checked && enrolled && <Fingerprint className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
+                          {!enrolled && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                        </button>
+                        {!enrolled && (
+                          <button onClick={(e) => { e.stopPropagation(); startEnrollment(p.id); setActiveView('enrollment'); }}
+                            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-md hover:bg-indigo-700 transition-colors"
+                            title={`Enroll ${p.name}`}>
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1654,15 +1682,24 @@ export default function BiometricAttendance({ students, accounts, currentUserRol
                 <div className="flex gap-3">
                   {enrollScanStep === 'idle' && !showCamera && (
                     <>
-                      <button onClick={() => { setEnrollingId(null); setCapturedImage(null); setShowCamera(false); }}
+                      <button onClick={() => { setEnrollingId(null); setCapturedImage(null); setCapturedDescriptor(null); setShowCamera(false); }}
                         className="flex-1 bg-white border-2 border-slate-900 text-slate-700 font-black text-xs uppercase tracking-widest px-4 py-3 rounded-xl shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all">
                         Cancel
                       </button>
-                      <button onClick={runEnrollScan}
-                        disabled={enrollModes.length === 0 || (enrollModes.includes('face') && !capturedImage)}
-                        className="flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-black text-xs uppercase tracking-widest px-4 py-3 rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all disabled:cursor-not-allowed">
-                        {enrollModes.includes('face') && !capturedImage ? '📸 Capture Face First' : 'Start Scan'}
-                      </button>
+                      {/* If face-only AND photo captured, skip scan sim and go straight to confirm */}
+                      {enrollModes.length === 1 && enrollModes[0] === 'face' && capturedImage ? (
+                        <button onClick={confirmEnrollment}
+                          className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-widest px-4 py-3 rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all">
+                          <CheckCircle className="w-4 h-4 inline-block mr-2" />
+                          Confirm Enrollment
+                        </button>
+                      ) : (
+                        <button onClick={runEnrollScan}
+                          disabled={enrollModes.length === 0 || (enrollModes.includes('face') && !capturedImage)}
+                          className="flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-black text-xs uppercase tracking-widest px-4 py-3 rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] hover:-translate-y-0.5 transition-all disabled:cursor-not-allowed">
+                          {enrollModes.includes('face') && !capturedImage ? '📸 Capture Face First' : 'Start Scan'}
+                        </button>
+                      )}
                     </>
                   )}
                   {enrollScanStep === 'scanning' && (

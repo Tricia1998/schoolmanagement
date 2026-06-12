@@ -36,7 +36,9 @@ import {
 dotenv.config();
 
 const app = express();
-app.use(express.json());
+// Increase JSON body limit to 10MB to handle base64 face photos (~200-500KB each)
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
 const PORT = parseInt(process.env.PORT || '3000');
 
@@ -1265,10 +1267,16 @@ app.post("/api/notification-logs", async (req, res) => {
 // ── API: Biometric Enrollments ─────────────────────────────────────────────
 app.post("/api/biometric-enrollments", async (req, res) => {
   const enr = req.body;
+  if (!enr || !enr.personId) {
+    return res.status(400).json({ success: false, error: 'Missing personId' });
+  }
+
   // Use personId as the primary key (one enrollment record per person)
   const id = `bio_enr_${enr.personId}`;
   memoBiometricEnrollments = memoBiometricEnrollments.filter((x: any) => x.personId !== enr.personId);
   memoBiometricEnrollments.push(enr);
+
+  console.log(`📝 Enrollment request: ${enr.personName} | photo=${enr.facePhoto ? Math.round(enr.facePhoto.length/1024)+'KB' : 'none'} | descriptor=${enr.faceDescriptor ? 'yes' : 'no'}`);
 
   if (dbReady()) {
     try {
@@ -1286,10 +1294,13 @@ app.post("/api/biometric-enrollments", async (req, res) => {
         facePhoto:         enr.facePhoto || null,
         faceDescriptor:    enr.faceDescriptor ? JSON.stringify(enr.faceDescriptor) : null,
       });
-      console.log(`✅ Biometric enrollment saved: ${enr.personName}${enr.faceDescriptor ? ' (with 128D descriptor)' : ''}`);
+      console.log(`✅ Biometric enrollment saved to DB: ${enr.personName}${enr.faceDescriptor ? ' (with 128D descriptor)' : ''}`);
     } catch (e: any) {
-      console.error("❌ BiometricEnrollment save error:", e.message);
+      console.error("❌ BiometricEnrollment DB save error:", e.message);
+      return res.status(500).json({ success: false, error: e.message });
     }
+  } else {
+    console.warn(`⚠️ DB not ready — enrollment stored in memory only: ${enr.personName}`);
   }
   res.json({ success: true, item: enr });
 });
