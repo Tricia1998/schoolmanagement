@@ -120,6 +120,9 @@ export interface EmployeeProfile {
   leaveRequests?: LeaveRequest[];
 }
 
+export type SubscriptionPlan = 'demo' | 'basic' | 'standard' | 'premium';
+export type AccountType = 'staff' | 'parent' | 'student' | 'demo';
+
 export interface UserAccount {
   id: string;
   name: string;
@@ -130,5 +133,28 @@ export interface UserAccount {
   linkedStudentId?: string;
   subjectArea?: string;
   employeeProfile?: EmployeeProfile;
+  // Subscription / expiry fields
+  accountType?: AccountType;           // 'demo' | 'parent' | 'student' | 'staff'
+  subscriptionPlan?: SubscriptionPlan; // 'demo' | 'basic' | 'standard' | 'premium'
+  subscriptionExpiry?: string;         // ISO date string YYYY-MM-DD or null = never expires
+  registeredAt?: string;               // ISO timestamp when account was created
+  isExpired?: boolean;                 // computed client-side convenience flag
+}
+
+export type AssetCategory = 'Furniture' | 'Technology' | 'Sports Equipment' | 'Library' | 'Laboratory' | 'Transport' | 'Other';
+export type AssetStatus = 'Available' | 'In Use' | 'Maintenance' | 'Retired' | 'Lost';
+
+export interface Asset {
+  id: string;
+  name: string;
+  category: AssetCategory;
+  serialNumber?: string;
+  purchaseDate: string;
+  purchasePrice: number;
+  currentValue: number;
+  status: AssetStatus;
+  location: string;
+  assignedTo?: string;
+  notes?: string;
 }
 

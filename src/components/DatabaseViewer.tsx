@@ -28,6 +28,7 @@ const TABLES: TableDef[] = [
   { key: 'notices',              label: 'Notices',               endpoint: '/api/db-view/notices',              icon: '📢' },
   { key: 'lesson_plans',         label: 'Lesson Plans',          endpoint: '/api/db-view/lesson_plans',         icon: '📋' },
   { key: 'notifications',        label: 'Notification Logs',     endpoint: '/api/db-view/notifications',        icon: '🔔' },
+  { key: 'assets',               label: 'Assets',                endpoint: '/api/db-view/assets',               icon: '🗄️' },
 ];
 
 const PAGE_SIZE = 20;

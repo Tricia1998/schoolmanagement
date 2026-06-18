@@ -6,24 +6,13 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { AppDataSource, initializeDatabase } from "./db";
 import {
-  Student,
-  Assignment,
-  Grade,
-  Attendance,
-  Communication,
-  UserAccount,
-  ECDItem,
-  ExamResult,
-  TimetablePeriod,
-  LibraryBook,
-  PastPaper,
-  PracticeQuestion,
-  LessonPlan,
-  Notice,
-  PayrollRecord,
-  NotificationTemplate,
-  NotificationLog,
+  Student, Assignment, Grade, Attendance, Communication, UserAccount, ECDItem,
+  ExamResult, TimetablePeriod, LibraryBook, PastPaper, PracticeQuestion,
+  LessonPlan, Notice, PayrollRecord, NotificationTemplate, NotificationLog,
   BiometricEnrollment as BiometricEnrollmentEntity,
+  SchoolSettings, HostelAllocation, TransportRoute,
+  StaffAttendance as StaffAttendanceEntity,
+  Asset as AssetEntity,
 } from "./src/entities";
 import {
   INITIAL_STUDENTS,
@@ -31,14 +20,16 @@ import {
   INITIAL_GRADES,
   INITIAL_ATTENDANCE,
   INITIAL_COMMUNICATIONS,
+  INITIAL_STAFF_ATTENDANCE,
+  INITIAL_ASSETS,
 } from "./src/data";
 
 dotenv.config();
 
 const app = express();
-// Increase JSON body limit to 10MB to handle base64 face photos (~200-500KB each)
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ limit: '10mb', extended: true }));
+// Increase limit to 50MB to handle base64-encoded PDF uploads
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 const PORT = parseInt(process.env.PORT || '3000');
 
@@ -80,6 +71,10 @@ let memoPayrollRecords: any[]        = [];
 let memoNotificationTemplates: any[] = [];
 let memoNotificationLogs: any[]      = [];
 let memoBiometricEnrollments: any[]  = [];
+let memoHostelAllocations: any[]     = [];
+let memoTransportRoutes: any[]       = [];
+let memoStaffAttendance: any[]       = [];
+let memoAssets: any[]                = [];
 
 // ── Gemini AI ──────────────────────────────────────────────────────────────
 let aiClient: GoogleGenAI | null = null;
@@ -244,10 +239,30 @@ app.get("/api/load-all", async (_req, res) => {
         linkedStudentId: a.linkedStudentId,
         subjectArea: a.subjectArea,
         employeeProfile: a.employeeProfile ? JSON.parse(a.employeeProfile) : undefined,
+        // Subscription fields — must be forwarded so expiry checks work client-side
+        accountType: (a as any).accountType || undefined,
+        subscriptionPlan: (a as any).subscriptionPlan || undefined,
+        subscriptionExpiry: (a as any).subscriptionExpiry
+          ? ((a as any).subscriptionExpiry instanceof Date
+              ? (a as any).subscriptionExpiry.toISOString().slice(0, 10)
+              : String((a as any).subscriptionExpiry).slice(0, 10))
+          : undefined,
+        registeredAt: (a as any).registeredAt
+          ? ((a as any).registeredAt instanceof Date
+              ? (a as any).registeredAt.toISOString()
+              : String((a as any).registeredAt))
+          : undefined,
       }));
       // Merge: DB accounts take priority; ensure Super Admin is always present
       const hasSuperAdmin = dbMapped.some(a => a.id === 'acc_superadmin');
-      accounts = hasSuperAdmin ? dbMapped : [...memoAccounts, ...dbMapped];
+      const merged = hasSuperAdmin ? dbMapped : [...memoAccounts, ...dbMapped];
+      // Deduplicate by ID — DB copy always wins (appears later)
+      const seenIds = new Set<string>();
+      accounts = [...merged].reverse().filter(a => {
+        if (seenIds.has(a.id)) return false;
+        seenIds.add(a.id);
+        return true;
+      }).reverse();
 
       ecdItems = dbECDItems.map(e => ({
         id: e.id,
@@ -312,16 +327,18 @@ app.get("/api/load-all", async (_req, res) => {
       }));
 
       memoPastPapers = dbPastPapers.map(p => ({
-        id: p.id,
-        title: p.title,
-        subject: p.subject,
-        examType: p.examType,
-        year: p.year,
-        term: p.term || '',
-        fileUrl: p.fileUrl || '',
-        uploadedBy: p.uploadedBy || '',
-        uploadedAt: p.uploadedAt instanceof Date ? p.uploadedAt.toISOString() : String(p.uploadedAt),
-        downloads: p.downloads,
+        id:          p.id,
+        title:       p.title,
+        subject:     p.subject,
+        examType:    p.examType,
+        year:        p.year,
+        term:        p.term || '',
+        class:       p.gradeClass || '',
+        fileUrl:     p.fileUrl || '',
+        fileSize:    Number(p.fileSize) || 0,
+        uploadedBy:  p.uploadedBy || '',
+        uploadedAt:  p.uploadedAt instanceof Date ? p.uploadedAt.toISOString().slice(0,10) : String(p.uploadedAt),
+        downloads:   p.downloads,
       }));
 
       memoPracticeQuestions = dbPracticeQuestions.map(q => ({
@@ -352,16 +369,18 @@ app.get("/api/load-all", async (_req, res) => {
       }));
 
       memoNotices = dbNotices.map(n => ({
-        id: n.id,
-        title: n.title,
-        body: n.body,
-        category: n.category,
+        id:             n.id,
+        title:          n.title,
+        body:           n.body,
+        category:       n.category,
         targetAudience: n.targetAudience,
-        targetGrade: n.targetGrade || '',
-        startDate: n.startDate instanceof Date ? n.startDate.toISOString().slice(0,10) : String(n.startDate),
-        endDate: n.endDate instanceof Date ? n.endDate.toISOString().slice(0,10) : String(n.endDate),
-        createdBy: n.createdBy || '',
-        createdAt: n.createdAt instanceof Date ? n.createdAt.toISOString() : String(n.createdAt),
+        targetGrade:    n.targetGrade || '',
+        startDate:      n.startDate instanceof Date ? n.startDate.toISOString().slice(0,10) : String(n.startDate),
+        endDate:        n.endDate instanceof Date ? n.endDate.toISOString().slice(0,10) : String(n.endDate),
+        priority:       n.priority || 'Normal',
+        pinned:         n.pinned === 1,
+        createdBy:      n.createdBy || '',
+        createdAt:      n.createdAt instanceof Date ? n.createdAt.toISOString() : String(n.createdAt),
       }));
 
       memoPayrollRecords = dbPayrollRecords.map(p => ({
@@ -412,6 +431,58 @@ app.get("/api/load-all", async (_req, res) => {
         faceDescriptor:     e.faceDescriptor ? JSON.parse(e.faceDescriptor) : undefined,
       }));
 
+      // Load hostel allocations
+      const dbHostel = await AppDataSource.getRepository(HostelAllocation).find();
+      memoHostelAllocations = dbHostel.map(h => ({
+        id: h.id, studentId: h.studentId, studentName: h.studentName,
+        hostelName: h.hostelName, roomNumber: h.roomNumber, bedSlot: h.bedSlot || '',
+        term: h.term, year: h.year, fee: Number(h.fee),
+        status: h.status, notes: h.notes || '',
+        allocatedAt: h.allocatedAt instanceof Date ? h.allocatedAt.toISOString().slice(0,10) : String(h.allocatedAt),
+        allocatedBy: h.allocatedBy || '',
+      }));
+
+      // Load transport routes
+      const dbTransport = await AppDataSource.getRepository(TransportRoute).find();
+      memoTransportRoutes = dbTransport.map(r => ({
+        id: r.id, routeName: r.routeName, driverName: r.driverName || '',
+        vehicleReg: r.vehicleReg || '', capacity: r.capacity,
+        morningTime: r.morningTime || '', afternoonTime: r.afternoonTime || '',
+        termFee: Number(r.termFee), status: r.status,
+        stops: r.stops ? JSON.parse(r.stops) : [],
+        studentIds: r.studentIds ? JSON.parse(r.studentIds) : [],
+        notes: r.notes || '',
+        createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString().slice(0,10) : String(r.createdAt),
+      }));
+      
+      // Load staff attendance
+      const dbStaffAttendance = await AppDataSource.getRepository(StaffAttendanceEntity).find();
+      memoStaffAttendance = dbStaffAttendance.map(a => ({
+        id: String(a.id),
+        employeeId: a.employeeId,
+        date: a.date instanceof Date ? a.date.toISOString().slice(0,10) : String(a.date),
+        status: a.status,
+        notes: a.notes || '',
+        createdAt: a.createdAt instanceof Date ? a.createdAt.toISOString() : String(a.createdAt),
+      }));
+      
+      // Load assets
+      const dbAssets = await AppDataSource.getRepository(AssetEntity).find();
+      memoAssets = dbAssets.map(a => ({
+        id: String(a.id),
+        name: a.name,
+        category: a.category,
+        serialNumber: a.serialNumber || '',
+        purchaseDate: a.purchaseDate instanceof Date ? a.purchaseDate.toISOString().slice(0,10) : String(a.purchaseDate),
+        purchasePrice: Number(a.purchasePrice),
+        currentValue: Number(a.currentValue),
+        status: a.status,
+        location: a.location,
+        assignedTo: a.assignedTo || '',
+        notes: a.notes || '',
+        createdAt: a.createdAt instanceof Date ? a.createdAt.toISOString() : String(a.createdAt),
+      }));
+
       // Sync in-memory stores with DB data so writes stay consistent
       memoStudents       = students as any;
       memoAssignments    = assignments as any;
@@ -448,6 +519,10 @@ app.get("/api/load-all", async (_req, res) => {
     notificationTemplates: memoNotificationTemplates,
     notificationLogs:      memoNotificationLogs,
     biometricEnrollments:  memoBiometricEnrollments,
+    hostelAllocations:     memoHostelAllocations,
+    transportRoutes:       memoTransportRoutes,
+    staffAttendance:       memoStaffAttendance,
+    assets:                memoAssets,
   });
 });
 
@@ -665,6 +740,10 @@ app.post("/api/accounts", async (req, res) => {
         linkedStudentId: acc.linkedStudentId || null,
         subjectArea: acc.subjectArea || null,
         employeeProfile: acc.employeeProfile ? JSON.stringify(acc.employeeProfile) : null,
+        accountType: acc.accountType || null,
+        subscriptionPlan: acc.subscriptionPlan || null,
+        subscriptionExpiry: acc.subscriptionExpiry || null,
+        registeredAt: acc.registeredAt || null,
       });
       console.log(`✅ Account saved to MySQL: ${acc.email}`);
     } catch (e: any) {
@@ -672,6 +751,176 @@ app.post("/api/accounts", async (req, res) => {
     }
   }
   res.json({ success: true, item: acc });
+});
+
+// ── API: Parent self-registration ──────────────────────────────────────────
+// Public endpoint — no auth required. Validates student link & email uniqueness.
+app.post("/api/register-parent", async (req, res) => {
+  const { name, email, linkedStudentId } = req.body;
+  if (!name || !email || !linkedStudentId) {
+    return res.status(400).json({ success: false, error: 'name, email and linkedStudentId are required.' });
+  }
+
+  // Check email uniqueness in memory + DB
+  const emailLower = email.trim().toLowerCase();
+  const existsInMemo = memoAccounts.some((a: any) => a.email.trim().toLowerCase() === emailLower);
+  if (existsInMemo) return res.status(409).json({ success: false, error: 'An account with this email already exists.' });
+
+  if (dbReady()) {
+    try {
+      const existing = await AppDataSource.getRepository(UserAccount)
+        .createQueryBuilder('u').where('LOWER(u.email) = :email', { email: emailLower }).getOne();
+      if (existing) return res.status(409).json({ success: false, error: 'An account with this email already exists.' });
+    } catch {}
+  }
+
+  // Build account object — 30-day standard subscription from registration date
+  const now = new Date();
+  const expiry = new Date(now);
+  expiry.setDate(expiry.getDate() + 30);
+
+  const newId = 'parent_' + Date.now();
+  const parts = name.trim().split(' ');
+  const initials = parts.map((p: string) => p[0]).join('').toUpperCase().slice(0, 2) || 'PA';
+  const colors = ['bg-amber-600 text-white ring-2 ring-amber-300', 'bg-orange-600 text-white ring-2 ring-orange-300',
+                  'bg-yellow-600 text-white ring-2 ring-yellow-300', 'bg-lime-600 text-white ring-2 ring-lime-300'];
+  const avatarColor = colors[memoAccounts.length % colors.length];
+
+  const acc: any = {
+    id: newId,
+    name: name.trim(),
+    email: emailLower,
+    role: 'Parent',
+    initials,
+    avatarColor,
+    linkedStudentId,
+    accountType: 'parent',
+    subscriptionPlan: 'basic',
+    subscriptionExpiry: expiry.toISOString().slice(0, 10),
+    registeredAt: now.toISOString(),
+  };
+
+  memoAccounts.push(acc);
+
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(UserAccount).save({
+        id: acc.id, name: acc.name, role: acc.role,
+        initials: acc.initials, avatarColor: acc.avatarColor,
+        email: acc.email, linkedStudentId: acc.linkedStudentId,
+        accountType: acc.accountType, subscriptionPlan: acc.subscriptionPlan,
+        subscriptionExpiry: acc.subscriptionExpiry, registeredAt: acc.registeredAt,
+      });
+      console.log(`✅ Parent registered: ${acc.email} (expires ${acc.subscriptionExpiry})`);
+    } catch (e: any) {
+      console.error('❌ Parent registration DB error:', e.message);
+    }
+  }
+
+  res.json({ success: true, account: acc });
+});
+
+// ── API: Demo account creation ──────────────────────────────────────────────
+// Admin creates a demo account that auto-expires in 24 hours.
+app.post("/api/create-demo", async (req, res) => {
+  const { name, email, role = 'Teacher' } = req.body;
+  if (!name || !email) return res.status(400).json({ success: false, error: 'name and email are required.' });
+
+  const emailLower = email.trim().toLowerCase();
+  const existsInMemo = memoAccounts.some((a: any) => a.email.trim().toLowerCase() === emailLower);
+  if (existsInMemo) return res.status(409).json({ success: false, error: 'Email already in use.' });
+
+  const now = new Date();
+  const expiry = new Date(now.getTime() + 24 * 60 * 60 * 1000); // +1 day exactly
+
+  const newId = 'demo_' + Date.now();
+  const parts = name.trim().split(' ');
+  const initials = parts.map((p: string) => p[0]).join('').toUpperCase().slice(0, 2) || 'DM';
+
+  const acc: any = {
+    id: newId,
+    name: name.trim(),
+    email: emailLower,
+    role,
+    initials,
+    avatarColor: 'bg-slate-500 text-white ring-2 ring-slate-300',
+    accountType: 'demo',
+    subscriptionPlan: 'demo',
+    subscriptionExpiry: expiry.toISOString().slice(0, 10),
+    registeredAt: now.toISOString(),
+  };
+
+  memoAccounts.push(acc);
+
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(UserAccount).save({
+        id: acc.id, name: acc.name, role: acc.role,
+        initials: acc.initials, avatarColor: acc.avatarColor,
+        email: acc.email, accountType: acc.accountType,
+        subscriptionPlan: acc.subscriptionPlan,
+        subscriptionExpiry: acc.subscriptionExpiry, registeredAt: acc.registeredAt,
+      });
+      console.log(`✅ Demo account created: ${acc.email} (expires ${acc.subscriptionExpiry})`);
+    } catch (e: any) {
+      console.error('❌ Demo account DB error:', e.message);
+    }
+  }
+
+  res.json({ success: true, account: acc });
+});
+
+// ── API: Update subscription ────────────────────────────────────────────────
+// Admin sets/extends a subscription plan for any account.
+app.post("/api/subscription/activate", async (req, res) => {
+  const { accountId, plan, days } = req.body;
+  if (!accountId || !plan) return res.status(400).json({ success: false, error: 'accountId and plan are required.' });
+
+  const PLAN_DAYS: Record<string, number> = { demo: 1, basic: 30, standard: 90, premium: 365 };
+  const durationDays = days ?? PLAN_DAYS[plan] ?? 30;
+
+  const expiry = new Date();
+  expiry.setDate(expiry.getDate() + durationDays);
+  const expiryStr = expiry.toISOString().slice(0, 10);
+
+  // Update in memory
+  const idx = memoAccounts.findIndex((a: any) => a.id === accountId);
+  if (idx === -1) return res.status(404).json({ success: false, error: 'Account not found.' });
+  memoAccounts[idx] = { ...memoAccounts[idx], subscriptionPlan: plan, subscriptionExpiry: expiryStr };
+
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(UserAccount).update(accountId, {
+        subscriptionPlan: plan,
+        subscriptionExpiry: expiryStr,
+      });
+      console.log(`✅ Subscription activated: ${accountId} → ${plan} until ${expiryStr}`);
+    } catch (e: any) {
+      console.error('❌ Subscription update error:', e.message);
+    }
+  }
+
+  res.json({ success: true, accountId, plan, subscriptionExpiry: expiryStr });
+});
+
+// ── API: Check account expiry ───────────────────────────────────────────────
+app.get("/api/subscription/check/:accountId", (req, res) => {
+  const { accountId } = req.params;
+  const acc = memoAccounts.find((a: any) => a.id === accountId);
+  if (!acc) return res.status(404).json({ success: false, error: 'Account not found.' });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const expired = acc.subscriptionExpiry ? acc.subscriptionExpiry < today : false;
+  res.json({
+    success: true,
+    accountId,
+    subscriptionPlan: acc.subscriptionPlan || null,
+    subscriptionExpiry: acc.subscriptionExpiry || null,
+    expired,
+    daysRemaining: acc.subscriptionExpiry
+      ? Math.max(0, Math.ceil((new Date(acc.subscriptionExpiry).getTime() - Date.now()) / 86400000))
+      : null,
+  });
 });
 
 app.delete("/api/accounts/:id", async (req, res) => {
@@ -974,25 +1223,71 @@ app.delete("/api/exam-results/:id", async (req, res) => {
   res.json({ success: true });
 });
 
+// ── API: School Settings (key-value store) ────────────────────────────────
+app.get("/api/settings", async (_req, res) => {
+  await initDb();
+  if (dbReady()) {
+    try {
+      const rows = await AppDataSource.getRepository(SchoolSettings).find();
+      const map: Record<string, string> = {};
+      rows.forEach(r => { map[r.key] = r.value; });
+      return res.json({ success: true, settings: map });
+    } catch (e: any) {
+      console.error("❌ Settings load error:", e.message);
+    }
+  }
+  res.json({ success: true, settings: {} });
+});
+
+app.post("/api/settings", async (req, res) => {
+  const { key, value, updatedBy } = req.body;
+  if (!key) return res.status(400).json({ success: false, error: 'Missing key' });
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(SchoolSettings).save({
+        key,
+        value: value ?? '',
+        updatedBy: updatedBy || 'Admin',
+        updatedAt: new Date(),
+      });
+      console.log(`✅ Setting saved: ${key} = ${value}`);
+      return res.json({ success: true });
+    } catch (e: any) {
+      console.error("❌ Settings save error:", e.message);
+      return res.status(500).json({ success: false, error: e.message });
+    }
+  }
+  res.json({ success: true, note: 'DB not ready — setting not persisted' });
+});
+
 // ── API: Timetable Periods ─────────────────────────────────────────────────
 app.post("/api/timetable-periods", async (req, res) => {
   const p = req.body;
+  if (!p || !p.id) return res.status(400).json({ success: false, error: 'Missing id' });
+
   memoTimetablePeriods = memoTimetablePeriods.filter((x: any) => x.id !== p.id);
   memoTimetablePeriods.push(p);
+
   if (dbReady()) {
     try {
       await AppDataSource.getRepository(TimetablePeriod).save({
-        id: p.id,
-        day: p.day,
-        period: Number(p.period),
-        subject: p.subject,
-        teacher: p.teacher,
-        room: p.room,
-        startTime: p.startTime,
-        endTime: p.endTime,
+        id:         p.id,
+        day:        p.day,
+        period:     Number(p.period),
+        subject:    p.subject,
+        teacher:    p.teacher,
+        room:       p.room,
+        startTime:  p.startTime,
+        endTime:    p.endTime,
         gradeLevel: p.gradeLevel,
       });
-    } catch (e: any) { console.error("❌ TimetablePeriod save error:", e.message); }
+      console.log(`✅ Timetable period saved: ${p.day} P${p.period} ${p.subject} (${p.gradeLevel})`);
+    } catch (e: any) {
+      console.error("❌ TimetablePeriod save error:", e.message);
+      return res.status(500).json({ success: false, error: e.message });
+    }
+  } else {
+    console.warn(`⚠️ DB not ready — timetable period in memory only: ${p.day} P${p.period}`);
   }
   res.json({ success: true, item: p });
 });
@@ -1045,23 +1340,39 @@ app.delete("/api/library-books/:id", async (req, res) => {
 // ── API: Past Papers ───────────────────────────────────────────────────────
 app.post("/api/past-papers", async (req, res) => {
   const p = req.body;
+  if (!p || !p.id || !p.title) {
+    return res.status(400).json({ success: false, error: 'Missing required fields' });
+  }
+
   memoPastPapers = memoPastPapers.filter((x: any) => x.id !== p.id);
   memoPastPapers.push(p);
+
+  const hasFile = p.fileUrl && p.fileUrl !== '#' && p.fileUrl.length > 10;
+  console.log(`📄 Past paper save: "${p.title}" | file=${hasFile ? `${Math.round((p.fileUrl?.length || 0)/1024)}KB base64` : 'none'}`);
+
   if (dbReady()) {
     try {
       await AppDataSource.getRepository(PastPaper).save({
-        id: p.id,
-        title: p.title,
-        subject: p.subject,
-        examType: p.examType,
-        year: String(p.year),
-        term: p.term || null,
-        fileUrl: p.fileUrl || null,
-        uploadedBy: p.uploadedBy || null,
-        uploadedAt: p.uploadedAt ? new Date(p.uploadedAt) : new Date(),
-        downloads: Number(p.downloads) || 0,
+        id:          p.id,
+        title:       p.title,
+        subject:     p.subject,
+        examType:    p.examType,
+        year:        String(p.year),
+        term:        p.term   || null,
+        gradeClass:  p.class  || null,
+        fileUrl:     p.fileUrl || null,
+        fileSize:    Number(p.fileSize) || 0,
+        uploadedBy:  p.uploadedBy  || null,
+        uploadedAt:  p.uploadedAt ? new Date(p.uploadedAt) : new Date(),
+        downloads:   Number(p.downloads) || 0,
       });
-    } catch (e: any) { console.error("❌ PastPaper save error:", e.message); }
+      console.log(`✅ Past paper saved to DB: "${p.title}"`);
+    } catch (e: any) {
+      console.error("❌ PastPaper save error:", e.message);
+      return res.status(500).json({ success: false, error: e.message });
+    }
+  } else {
+    console.warn(`⚠️ DB not ready — past paper stored in memory only: "${p.title}"`);
   }
   res.json({ success: true, item: p });
 });
@@ -1161,9 +1472,12 @@ app.post("/api/notices", async (req, res) => {
         targetGrade: n.targetGrade || null,
         startDate: new Date(n.startDate),
         endDate: new Date(n.endDate),
+        priority: n.priority || 'Normal',
+        pinned: n.pinned ? 1 : 0,
         createdBy: n.createdBy || null,
         createdAt: n.createdAt ? new Date(n.createdAt) : new Date(),
       });
+      console.log(`✅ Notice saved: "${n.title}"`);
     } catch (e: any) { console.error("❌ Notice save error:", e.message); }
   }
   res.json({ success: true, item: n });
@@ -1319,6 +1633,107 @@ app.delete("/api/biometric-enrollments/:personId", async (req, res) => {
   res.json({ success: true });
 });
 
+// ── API: AI Homework Help ──────────────────────────────────────────────────
+// ── Gemini model list with automatic fallback ──────────────────────────────
+const GEMINI_MODELS = [
+  "gemini-2.0-flash",
+  "gemini-1.5-flash",
+  "gemini-1.5-flash-8b",
+  "gemini-1.0-pro",
+];
+
+async function generateWithFallback(prompt: string, config = {}): Promise<string> {
+  const client = getGeminiClient();
+  let lastError: any;
+
+  for (const model of GEMINI_MODELS) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: prompt,
+        config: { temperature: 0.65, maxOutputTokens: 1024, ...config },
+      });
+      console.log(`✅ Gemini response from model: ${model}`);
+      return response.text ?? '';
+    } catch (err: any) {
+      const msg = String(err?.message ?? '');
+      const is503     = msg.includes('503') || msg.includes('UNAVAILABLE');
+      const isQuota   = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
+
+      console.warn(`⚠️ Model ${model} failed: ${msg.slice(0, 100)}`);
+      lastError = err;
+
+      if (is503 || isQuota) continue; // try next model
+      throw err; // auth/bad-request — no point retrying
+    }
+  }
+
+  // All models failed — give a clear user-facing message
+  const msg = String(lastError?.message ?? '');
+  if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
+    throw new Error('QUOTA_EXHAUSTED');
+  }
+  throw lastError;
+}
+
+// ── API: AI Homework Help ──────────────────────────────────────────────────
+app.post("/api/homework-help", async (req, res) => {
+  try {
+    const { question, subject, grade, history = [] } = req.body;
+    if (!question) return res.status(400).json({ error: "Missing question" });
+
+    const subjectLabel = subject || 'general';
+    const gradeLabel   = grade   || 'Grade 7';
+
+    const historyText = (history as { role: string; content: string }[])
+      .map(m => `${m.role === 'user' ? 'Student' : 'Tutor'}: ${m.content}`)
+      .join('\n');
+
+    const systemPrompt = `You are MwanaLearn AI Tutor, a friendly and knowledgeable homework helper for African school students.
+
+Student level: ${gradeLabel}
+Subject: ${subjectLabel.charAt(0).toUpperCase() + subjectLabel.slice(1)}
+
+Your teaching style:
+- Always encourage and be positive — never make students feel bad for not knowing
+- Explain concepts step by step with clear numbered steps
+- Use simple language appropriate for ${gradeLabel}
+- For maths/science: always show full working with each step labeled
+- For essays: give structure (introduction, body, conclusion) with examples
+- Use African contexts and examples where relevant (e.g. local currency ZMW/R, local geography, local history)
+- End each response with a short encouraging note or a follow-up question to check understanding
+- Format responses clearly using **bold** for key terms and numbered lists for steps
+- Keep responses focused and not overly long — students need clarity not walls of text`;
+
+    const fullPrompt = historyText
+      ? `${systemPrompt}\n\nConversation so far:\n${historyText}\n\nStudent: ${question}\n\nTutor:`
+      : `${systemPrompt}\n\nStudent: ${question}\n\nTutor:`;
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
+      return res.json({
+        text: `I'd love to help with your ${subjectLabel} question!\n\n**Your question:** ${question}\n\n**Answer:** To give you the best answer, please add your GEMINI_API_KEY to the .env file. Once set up, I can provide full step-by-step explanations!\n\nFor now, here's a tip: Break the problem into smaller parts and tackle each one step by step. You've got this! 💪`,
+        mode: "fallback",
+      });
+    }
+
+    const text = await generateWithFallback(fullPrompt, { temperature: 0.65, maxOutputTokens: 1024 });
+    res.json({ text, mode: "ai" });
+
+  } catch (err: any) {
+    console.error("Homework help error:", err.message);
+    const msg = String(err?.message ?? '');
+    const isQuota = msg === 'QUOTA_EXHAUSTED' || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
+    const is503   = msg.includes('503') || msg.includes('UNAVAILABLE');
+    const userMsg = isQuota
+      ? "You've reached the daily AI limit. Please try again tomorrow, or ask your admin to upgrade the Gemini API plan. 📅"
+      : is503
+      ? "The AI is currently busy — please try again in a few seconds. 🙏"
+      : `AI error: ${msg}`;
+    res.status(isQuota ? 429 : is503 ? 503 : 500).json({ error: userMsg });
+  }
+});
+
 // ── API: AI Communication Draft ────────────────────────────────────────────
 app.post("/api/communications/generate", async (req, res) => {
   try {
@@ -1336,16 +1751,162 @@ app.post("/api/communications/generate", async (req, res) => {
     const client = getGeminiClient();
     const prompt = `Draft a professional parent email for:\nStudent: ${studentName}\nParent: ${parentName}\nCategory: ${category}\nTone: ${tone || "supportive"}\nGrades: ${gradesSummary}\nAttendance: ${attendanceSummary}\nNotes: ${teacherNotes}\n\nStart with "Subject: " then the body. Sign off as "The Teaching Team".`;
 
-    const response = await client.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: { temperature: 0.7 },
-    });
-
-    res.json({ text: response.text, mode: "ai" });
+    const text = await generateWithFallback(prompt, { temperature: 0.7 });
+    res.json({ text, mode: "ai" });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    const is503 = String(err?.message ?? '').includes('503') || String(err?.message ?? '').includes('UNAVAILABLE');
+    res.status(is503 ? 503 : 500).json({ error: is503 ? 'AI is busy, please retry in a moment.' : err.message });
   }
+});
+
+// ── API: Hostel Allocations ────────────────────────────────────────────────
+app.post("/api/hostel-allocations", async (req, res) => {
+  const h = req.body;
+  if (!h?.id) return res.status(400).json({ success: false, error: 'Missing id' });
+  memoHostelAllocations = memoHostelAllocations.filter((x: any) => x.id !== h.id);
+  memoHostelAllocations.push(h);
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(HostelAllocation).save({
+        id: h.id, studentId: h.studentId, studentName: h.studentName,
+        hostelName: h.hostelName, roomNumber: h.roomNumber, bedSlot: h.bedSlot || null,
+        term: h.term, year: Number(h.year), fee: Number(h.fee) || 0,
+        status: h.status || 'Active', notes: h.notes || null,
+        allocatedAt: h.allocatedAt ? new Date(h.allocatedAt) : new Date(),
+        allocatedBy: h.allocatedBy || null,
+      });
+      console.log(`✅ Hostel allocation saved: ${h.studentName} → ${h.hostelName} ${h.roomNumber}`);
+    } catch (e: any) { console.error("❌ HostelAllocation save error:", e.message); return res.status(500).json({ success: false, error: e.message }); }
+  }
+  res.json({ success: true, item: h });
+});
+
+app.delete("/api/hostel-allocations/:id", async (req, res) => {
+  const { id } = req.params;
+  memoHostelAllocations = memoHostelAllocations.filter((x: any) => x.id !== id);
+  if (dbReady()) {
+    try { await AppDataSource.getRepository(HostelAllocation).delete({ id }); }
+    catch (e: any) { console.error("❌ HostelAllocation delete error:", e.message); }
+  }
+  res.json({ success: true });
+});
+
+// ── API: Transport Routes ──────────────────────────────────────────────────
+app.post("/api/transport-routes", async (req, res) => {
+  const r = req.body;
+  if (!r?.id) return res.status(400).json({ success: false, error: 'Missing id' });
+  memoTransportRoutes = memoTransportRoutes.filter((x: any) => x.id !== r.id);
+  memoTransportRoutes.push(r);
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(TransportRoute).save({
+        id: r.id, routeName: r.routeName, driverName: r.driverName || null,
+        vehicleReg: r.vehicleReg || null, capacity: Number(r.capacity) || 40,
+        morningTime: r.morningTime || null, afternoonTime: r.afternoonTime || null,
+        termFee: Number(r.termFee) || 0, status: r.status || 'Active',
+        stops: r.stops ? JSON.stringify(r.stops) : null,
+        studentIds: r.studentIds ? JSON.stringify(r.studentIds) : null,
+        notes: r.notes || null,
+        createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
+      });
+      console.log(`✅ Transport route saved: ${r.routeName}`);
+    } catch (e: any) { console.error("❌ TransportRoute save error:", e.message); return res.status(500).json({ success: false, error: e.message }); }
+  }
+  res.json({ success: true, item: r });
+});
+
+app.delete("/api/transport-routes/:id", async (req, res) => {
+  const { id } = req.params;
+  memoTransportRoutes = memoTransportRoutes.filter((x: any) => x.id !== id);
+  if (dbReady()) {
+    try { await AppDataSource.getRepository(TransportRoute).delete({ id }); }
+    catch (e: any) { console.error("❌ TransportRoute delete error:", e.message); }
+  }
+  res.json({ success: true });
+});
+
+// ── API: Staff Attendance ──────────────────────────────────────────────────
+app.post("/api/staff-attendance", async (req, res) => {
+  const a = req.body;
+  if (!a?.employeeId || !a?.date || !a?.status) return res.status(400).json({ success: false, error: 'Missing required fields' });
+  memoStaffAttendance = memoStaffAttendance.filter((x: any) => x.id !== a.id);
+  memoStaffAttendance.push(a);
+  if (dbReady()) {
+    try {
+      await AppDataSource.getRepository(StaffAttendanceEntity).save({
+        employeeId: a.employeeId,
+        date: a.date,
+        status: a.status,
+        notes: a.notes || null,
+      });
+      console.log(`✅ Staff attendance saved for: ${a.employeeId}`);
+    } catch (e: any) { console.error("❌ StaffAttendance save error:", e.message); return res.status(500).json({ success: false, error: e.message }); }
+  }
+  res.json({ success: true, item: a });
+});
+
+app.delete("/api/staff-attendance/:id", async (req, res) => {
+  const { id } = req.params;
+  memoStaffAttendance = memoStaffAttendance.filter((x: any) => x.id !== id);
+  if (dbReady()) {
+    try { await AppDataSource.getRepository(StaffAttendanceEntity).delete({ id: Number(id) }); }
+    catch (e: any) { console.error("❌ StaffAttendance delete error:", e.message); }
+  }
+  res.json({ success: true });
+});
+
+// ── API: Assets ────────────────────────────────────────────────────────────
+app.post("/api/assets", async (req, res) => {
+  const a = req.body;
+  if (!a?.name || !a?.category || !a?.status || !a?.location) return res.status(400).json({ success: false, error: 'Missing required fields' });
+  memoAssets = memoAssets.filter((x: any) => x.id !== a.id);
+  memoAssets.push(a);
+  if (dbReady()) {
+    try {
+      // The frontend uses string IDs like "asset_1749123456789" for new records
+      // and numeric string IDs (e.g. "42") for records that came from the DB.
+      // Only pass a numeric id to TypeORM when the value is a valid integer —
+      // passing NaN would cause every save to INSERT instead of UPDATE.
+      const numericId = a.id && /^\d+$/.test(String(a.id)) ? Number(a.id) : undefined;
+      const saved = await AppDataSource.getRepository(AssetEntity).save({
+        ...(numericId !== undefined ? { id: numericId } : {}),
+        name: a.name,
+        category: a.category,
+        serialNumber: a.serialNumber || null,
+        purchaseDate: a.purchaseDate,
+        purchasePrice: Number(a.purchasePrice) || 0,
+        currentValue: Number(a.currentValue) || 0,
+        status: a.status,
+        location: a.location,
+        assignedTo: a.assignedTo || null,
+        notes: a.notes || null,
+      });
+      // Sync the in-memory record so its id matches the DB-assigned integer id.
+      // This ensures future edits and deletes use the correct numeric id.
+      const dbId = String(saved.id);
+      if (dbId !== String(a.id)) {
+        memoAssets = memoAssets.map((x: any) => x.id === a.id ? { ...x, id: dbId } : x);
+      }
+      console.log(`✅ Asset saved: ${a.name} (db id=${saved.id})`);
+      return res.json({ success: true, item: { ...a, id: dbId } });
+    } catch (e: any) { console.error("❌ Asset save error:", e.message); return res.status(500).json({ success: false, error: e.message }); }
+  }
+  res.json({ success: true, item: a });
+});
+
+app.delete("/api/assets/:id", async (req, res) => {
+  const { id } = req.params;
+  // Remove from in-memory store using string comparison (ids may be "asset_..." or numeric strings)
+  memoAssets = memoAssets.filter((x: any) => String(x.id) !== id);
+  if (dbReady()) {
+    // Only attempt DB delete when the id is a valid integer (DB-assigned)
+    const numericId = /^\d+$/.test(id) ? Number(id) : null;
+    if (numericId !== null) {
+      try { await AppDataSource.getRepository(AssetEntity).delete({ id: numericId }); }
+      catch (e: any) { console.error("❌ Asset delete error:", e.message); }
+    }
+  }
+  res.json({ success: true });
 });
 
 // ── Health check ───────────────────────────────────────────────────────────
@@ -1474,6 +2035,10 @@ app.get("/api/db-view/lesson_plans", (req, res) =>
 app.get("/api/db-view/notifications", (req, res) =>
   dbViewQuery('notification_logs', ['id','recipientName','channel','status'], req, res,
     () => memoNotificationLogs ?? []));
+
+app.get("/api/db-view/assets", (req, res) =>
+  dbViewQuery('assets', ['id','name','category','serialNumber','status','location','assignedTo'], req, res,
+    () => memoAssets ?? []));
 
 
 

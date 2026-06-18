@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Bell, Plus, Trash2, Calendar, Pin, Megaphone, BookOpen, AlertTriangle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Bell, Plus, Trash2, Calendar, Pin, Megaphone, BookOpen, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export type NoticeCategory = 'General' | 'Academic' | 'Sports' | 'Health' | 'Holiday' | 'Exam' | 'Fee' | 'Emergency';
 export type NoticePriority = 'Normal' | 'Important' | 'Urgent';
@@ -80,8 +80,9 @@ const AUDIENCES = ['All', 'Students', 'Parents', 'Staff'] as const;
 interface Props { currentUserRole: string; currentUserName: string; }
 
 export default function NoticesModule({ currentUserRole, currentUserName }: Props) {
-  const [notices, setNotices] = useState<Notice[]>(SEED_NOTICES);
-  const [events] = useState<TermEvent[]>(SEED_EVENTS);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [events,  setEvents]  = useState<TermEvent[]>(SEED_EVENTS);
+  const [loading, setLoading] = useState(true);
   const [activeView, setActiveView] = useState<'notices' | 'calendar'>('notices');
   const [filterCategory, setFilterCategory] = useState<NoticeCategory | 'All'>('All');
   const [isAdding, setIsAdding] = useState(false);
@@ -90,12 +91,42 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
 
   const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator';
 
+  // ── Load notices from DB on mount ─────────────────────────────────────────
+  useEffect(() => {
+    fetch('/api/load-all')
+      .then(r => r.json())
+      .then(data => {
+        if (Array.isArray(data.notices) && data.notices.length > 0) {
+          // Map DB format back to Notice format
+          const loaded: Notice[] = data.notices.map((n: any) => ({
+            id:             n.id,
+            title:          n.title,
+            body:           n.body,
+            category:       n.category as NoticeCategory,
+            priority:       (n.priority || 'Normal') as NoticePriority,
+            author:         n.createdBy || 'Admin',
+            date:           n.startDate ? n.startDate.slice(0, 10) : n.createdAt?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+            expiryDate:     n.endDate ? n.endDate.slice(0, 10) : undefined,
+            pinned:         Boolean(n.pinned),
+            targetAudience: (n.targetAudience || 'All') as Notice['targetAudience'],
+          }));
+          setNotices(loaded);
+        } else {
+          // Seed with initial notices AND save them to DB
+          setNotices(SEED_NOTICES);
+          SEED_NOTICES.forEach(n => saveNoticeToDb(n));
+        }
+      })
+      .catch(() => setNotices(SEED_NOTICES))
+      .finally(() => setLoading(false));
+  }, []);
+
   const filtered = notices
     .filter(n => filterCategory === 'All' || n.category === filterCategory)
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || new Date(b.date).getTime() - new Date(a.date).getTime());
 
   // ── DB sync helpers ───────────────────────────────────────────────────────
-  const saveNotice = (n: Notice) => {
+  const saveNoticeToDb = (n: Notice) => {
     fetch('/api/notices', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -104,9 +135,12 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
         targetAudience: n.targetAudience, targetGrade: '',
         startDate: n.date, endDate: n.expiryDate || n.date,
         createdBy: n.author, createdAt: new Date().toISOString(),
+        priority: n.priority, pinned: n.pinned ? 1 : 0,
       }),
     }).catch(err => console.error('Notice save error:', err));
   };
+
+  const saveNotice = saveNoticeToDb;
 
   const deleteNoticeDb = (id: string) => {
     fetch(`/api/notices/${id}`, { method: 'DELETE' })
@@ -158,9 +192,10 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-black tracking-tight text-slate-900">Notices & School Calendar</h2>
-          <p className="text-slate-500 mt-1">School announcements, noticeboard, and term event calendar.</p>
+          <p className="text-slate-500 mt-1">School announcements, noticeboard, and term event calendar — saved to MySQL.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {loading && <RefreshCw className="w-4 h-4 text-indigo-400 animate-spin" />}
           {canEdit && (
             <button onClick={() => setIsAdding(true)}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase tracking-widest px-5 py-3 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] hover:-translate-y-0.5 transition-all">

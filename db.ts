@@ -3,24 +3,11 @@ import 'reflect-metadata';
 import { DataSource } from 'typeorm';
 import dotenv from 'dotenv';
 import {
-  Student,
-  Assignment,
-  Grade,
-  Attendance,
-  Communication,
-  UserAccount,
-  ECDItem,
-  ExamResult,
-  TimetablePeriod,
-  LibraryBook,
-  PastPaper,
-  PracticeQuestion,
-  LessonPlan,
-  Notice,
-  PayrollRecord,
-  NotificationTemplate,
-  NotificationLog,
-  BiometricEnrollment,
+  Student, Assignment, Grade, Attendance, Communication, UserAccount, ECDItem,
+  ExamResult, TimetablePeriod, LibraryBook, PastPaper, PracticeQuestion,
+  LessonPlan, Notice, PayrollRecord, NotificationTemplate, NotificationLog,
+  BiometricEnrollment, SchoolSettings, HostelAllocation, TransportRoute,
+  StaffAttendance, Asset,
 } from './src/entities';
 
 dotenv.config();
@@ -54,6 +41,11 @@ export const AppDataSource = new DataSource({
     NotificationTemplate,
     NotificationLog,
     BiometricEnrollment,
+    SchoolSettings,
+    HostelAllocation,
+    TransportRoute,
+    StaffAttendance,
+    Asset,
   ],
   subscribers: [],
   migrations:  [],

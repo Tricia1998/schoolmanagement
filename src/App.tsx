@@ -15,7 +15,8 @@ import {
   LeaveType,
   TimetableSlot,
   TimetableDay,
-  PayFrequency
+  PayFrequency,
+  Asset,
 } from './types';
 import { 
   INITIAL_STUDENTS, 
@@ -41,6 +42,9 @@ import NotificationSystem from './components/NotificationSystem';
 import ImportModule from './components/ImportModule';
 import BiometricAttendance from './components/BiometricAttendance';
 import DatabaseViewer from './components/DatabaseViewer';
+import StaffAttendanceRegister from './components/StaffAttendanceRegister';
+import AssetRegister from './components/AssetRegister';
+import { DemoExpiryBanner, SubscriptionExpiredScreen, isAccountExpired } from './components/SubscriptionBanner';
 import { 
   Users, 
   GraduationCap, 
@@ -78,6 +82,10 @@ import {
   Upload,
   Fingerprint,
   Database,
+  ClipboardCheck,
+  Archive,
+  Crown,
+  Zap,
 } from 'lucide-react';
 
 export default function App() {
@@ -92,7 +100,7 @@ export default function App() {
   // Database presence states
   const [dbStatus, setDbStatus] = useState<{ connected: boolean; host: string; database: string } | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
-
+  
   // Database dynamic connection config modal states
   const [isDbModalOpen, setIsDbModalOpen] = useState(false);
   const [dbConfigForm, setDbConfigForm] = useState({
@@ -159,6 +167,8 @@ export default function App() {
    const [grades, setGrades] = useState<Grade[]>([]);
    const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
    const [communications, setCommunications] = useState<CommunicationLog[]>([]);
+   const [staffAttendance, setStaffAttendance] = useState<StaffAttendanceRecord[]>([]);
+   const [assets, setAssets] = useState<Asset[]>([]);
    
    // Staff Management Modal States
    const [leaveRequestModal, setLeaveRequestModal] = useState<{
@@ -262,17 +272,47 @@ export default function App() {
     }
   };
 
-  const saveAccount = async (acc: UserAccount) => {
-    try {
-      await fetch('/api/accounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(acc)
-      });
-    } catch (e) {
-      console.error("Failed database push: accounts table", e);
-    }
-  };
+   const saveAccount = async (acc: UserAccount) => {
+     try {
+       await fetch('/api/accounts', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify(acc)
+       });
+     } catch (e) {
+       console.error("Failed database push: accounts table", e);
+     }
+   };
+   
+   const saveStaffAttendance = async (record: StaffAttendanceRecord) => {
+     try {
+       await fetch('/api/staff-attendance', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify(record)
+       });
+     } catch (e) {
+       console.error("Failed database push: staff attendance table", e);
+     }
+   };
+   
+   const saveAsset = async (asset: Asset) => {
+     try {
+       const res = await fetch('/api/assets', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify(asset)
+       });
+       const data = await res.json();
+       // When DB is connected it returns a DB-assigned numeric id.
+       // Sync it back into state so subsequent edits/deletes use the right id.
+       if (data?.item?.id && String(data.item.id) !== String(asset.id)) {
+         setAssets(prev => prev.map(a => a.id === asset.id ? { ...a, id: String(data.item.id) } : a));
+       }
+     } catch (e) {
+       console.error("Failed database push: assets table", e);
+     }
+   };
 
   const handleTestAndSaveDb = async () => {
     setIsTestingDb(true);
@@ -339,6 +379,8 @@ export default function App() {
           if (data.grades) setGrades(data.grades);
           if (data.attendance) setAttendance(data.attendance);
           if (data.communications) setCommunications(data.communications);
+          if (data.staffAttendance) setStaffAttendance(data.staffAttendance);
+          if (data.assets) setAssets(data.assets);
           if (data.accounts) {
             setAccounts(data.accounts);
             // Restore the previously active user from localStorage
@@ -384,6 +426,11 @@ export default function App() {
         setGrades(INITIAL_GRADES);
         setAttendance(INITIAL_ATTENDANCE);
         setCommunications(INITIAL_COMMUNICATIONS);
+        // Restore assets from localStorage cache if available
+        try {
+          const cachedAssets = localStorage.getItem('sms_assets');
+          if (cachedAssets) setAssets(JSON.parse(cachedAssets));
+        } catch { /* ignore parse errors */ }
       } finally {
         setIsLoadingData(false);
       }
@@ -426,11 +473,23 @@ export default function App() {
     }
   }, [attendance]);
 
-  useEffect(() => {
-    if (communications.length > 0) {
-      localStorage.setItem('sms_communications', JSON.stringify(communications));
-    }
-  }, [communications]);
+   useEffect(() => {
+     if (communications.length > 0) {
+       localStorage.setItem('sms_communications', JSON.stringify(communications));
+     }
+   }, [communications]);
+   
+   useEffect(() => {
+     if (staffAttendance.length > 0) {
+       localStorage.setItem('sms_staffAttendance', JSON.stringify(staffAttendance));
+     }
+   }, [staffAttendance]);
+   
+   useEffect(() => {
+     if (assets.length > 0) {
+       localStorage.setItem('sms_assets', JSON.stringify(assets));
+     }
+   }, [assets]);
 
   // General App Settings & Search States
   const [searchQuery, setSearchQuery] = useState('');
@@ -587,7 +646,12 @@ export default function App() {
       avatarColor,
       linkedStudentId: (newAccountForm.role === 'Parent' || newAccountForm.role === 'Student') ? newAccountForm.linkedStudentId : undefined,
       subjectArea: newAccountForm.role === 'Teacher' ? newAccountForm.subjectArea : undefined,
-      employeeProfile
+      employeeProfile,
+      // All admin-created accounts start with a 30-day basic subscription
+      accountType: newAccountForm.role === 'Parent' ? 'parent' : newAccountForm.role === 'Student' ? 'student' : 'staff',
+      subscriptionPlan: 'basic',
+      subscriptionExpiry: (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10); })(),
+      registeredAt: new Date().toISOString(),
     };
 
     setAccounts([...accounts, created]);
@@ -618,28 +682,42 @@ export default function App() {
     setActiveTab('dashboard'); // Always head to dashboard when switcher triggers
   };
 
-  const addStaffAttendanceRecord = (employeeId: string, status: StaffAttendanceStatus, notes = '') => {
-    setAccounts(prev => prev.map(acc => {
-      if (!acc.employeeProfile || acc.id !== employeeId) return acc;
-      const existing = acc.employeeProfile.attendanceRecords || [];
-      return {
-        ...acc,
-        employeeProfile: {
-          ...acc.employeeProfile,
-          attendanceRecords: [
-            ...existing,
-            {
-              id: 'stfatt' + Math.random().toString(36).substr(2, 9),
-              employeeId,
-              date: new Date().toISOString().slice(0, 10),
-              status,
-              notes
-            }
-          ]
-        }
-      };
-    }));
-  };
+   const addStaffAttendanceRecord = (employeeId: string, status: StaffAttendanceStatus, notes = '') => {
+     const recordId = 'stfatt' + Math.random().toString(36).substr(2, 9);
+     const today = new Date().toISOString().slice(0, 10);
+     
+     setAccounts(prev => prev.map(acc => {
+       if (!acc.employeeProfile || acc.id !== employeeId) return acc;
+       const existing = acc.employeeProfile.attendanceRecords || [];
+       return {
+         ...acc,
+         employeeProfile: {
+           ...acc.employeeProfile,
+           attendanceRecords: [
+             ...existing,
+             {
+               id: recordId,
+               employeeId,
+               date: today,
+               status,
+               notes
+             }
+           ]
+         }
+       };
+     }));
+     
+     // Also save to the dedicated staff attendance register
+     const newRecord: StaffAttendanceRecord = {
+       id: recordId,
+       employeeId,
+       date: today,
+       status,
+       notes
+     };
+     setStaffAttendance(prev => [...prev, newRecord]);
+     saveStaffAttendance(newRecord);
+   };
 
    const askLeaveRequestForStaff = (employeeId: string) => {
      const employee = accounts.find(acc => acc.id === employeeId && acc.employeeProfile);
@@ -771,6 +849,27 @@ export default function App() {
 
     return totalMaxSum > 0 ? Math.round((earnedSum / totalMaxSum) * 100) : 0;
   }
+
+  // ── Role-scoped data views ─────────────────────────────────────────────
+  // Students only see their own record; Teachers only see assignments in their subject.
+  const myStudentId = currentUser.role === 'Student' ? currentUser.linkedStudentId : undefined;
+  const mySubject   = currentUser.role === 'Teacher'  ? currentUser.subjectArea      : undefined;
+
+  // Grades visible to current user
+  const visibleGrades = (() => {
+    if (currentUser.role === 'Student' && myStudentId) return grades.filter(g => g.studentId === myStudentId);
+    if (currentUser.role === 'Teacher' && mySubject) {
+      const myAssignmentIds = new Set(assignments.filter(a => a.subject === mySubject).map(a => a.id));
+      return grades.filter(g => myAssignmentIds.has(g.assignmentId));
+    }
+    return grades; // Admin / others — full access
+  })();
+
+  // Attendance records visible to current user
+  const visibleAttendance = (() => {
+    if (currentUser.role === 'Student' && myStudentId) return attendance.filter(r => r.studentId === myStudentId);
+    return attendance; // Teachers and admins see everyone
+  })();
 
   // Student filtering and pagination helpers
   const getFilteredAndSortedStudents = () => {
@@ -1289,6 +1388,19 @@ export default function App() {
       );
     }
 
+    // Block expired non-admin accounts with a full-screen expired wall
+    if (currentUser.role !== 'Super Admin' && isAccountExpired(currentUser)) {
+      return (
+        <SubscriptionExpiredScreen
+          currentUser={currentUser}
+          onSignOut={() => {
+            setIsLoggedIn(false);
+            localStorage.setItem('sms_is_logged_in', 'false');
+          }}
+        />
+      );
+    }
+
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-slate-900 flex flex-col font-sans" id="applet-root">
       
@@ -1420,6 +1532,10 @@ export default function App() {
         </div>
 
       </header>
+
+      {/* Subscription / demo expiry banner — shown to non-admin users approaching or past expiry */}
+      <DemoExpiryBanner currentUser={currentUser} />
+
         <main className="flex-1 flex flex-row min-h-0" id="main-content-area">
           {/* ── Sidebar: desktop only, sticky ── */}
           <aside className="hidden md:flex flex-col w-64 shrink-0 bg-white border-r-2 border-slate-900 sticky top-20 sm:top-24 h-[calc(100vh-5rem)] sm:h-[calc(100vh-6rem)] overflow-y-auto" id="sidebar-nav">
@@ -1449,6 +1565,16 @@ export default function App() {
                   >
                     My Academic Progress
                   </button>
+                )}
+                {currentUser.role === 'Student' && (
+                  <>
+                    <button onClick={() => setActiveTab('grades')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'grades' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                      <GraduationCap className="w-4 h-4 shrink-0" /> My Grades
+                    </button>
+                    <button onClick={() => setActiveTab('attendance')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'attendance' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                      <Calendar className="w-4 h-4 shrink-0" /> My Attendance
+                    </button>
+                  </>
                 )}
                 {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
                   <>
@@ -1492,8 +1618,18 @@ export default function App() {
                     <LayoutGrid className="w-4 h-4 shrink-0" /> Class Timetable
                   </button>
                 )}
+                {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+                  <button onClick={() => setActiveTab('staff-attendance')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'staff-attendance' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    <ClipboardCheck className="w-4 h-4 shrink-0" /> Staff Attendance
+                  </button>
+                )}
+                {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+                  <button onClick={() => setActiveTab('assets')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'assets' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    <Archive className="w-4 h-4 shrink-0" /> Asset Register
+                  </button>
+                )}
                 {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student') && (
-                  <button onClick={() => setActiveTab('exams')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'exams' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                  <button onClick={() => setActiveTab('exams')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'exams' ? 'bg-indigo-600 text-white shadow-[2px_2px_0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
                     <FlaskConical className="w-4 h-4 shrink-0" /> Exam Results
                   </button>
                 )}
@@ -1545,12 +1681,25 @@ export default function App() {
                     <Upload className="w-4 h-4 shrink-0" /> Data Import
                   </button>
                 )}
-                {currentUser.role === 'Super Admin' && (
-                  <button onClick={() => setActiveTab('dbviewer')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'dbviewer' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
-                    <Database className="w-4 h-4 shrink-0" /> DB Viewer
-                  </button>
-                )}
-              </nav>
+{currentUser.role === 'Super Admin' && (
+                   <button onClick={() => setActiveTab('dbviewer')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'dbviewer' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                     <Database className="w-4 h-4 shrink-0" /> DB Viewer
+                   </button>
+                 )}
+                 <div className="pt-3 pb-1 border-t border-slate-100 mt-2">
+                   <span className="text-[9px] font-black tracking-widest text-slate-400 uppercase px-3 block">Administrative</span>
+                 </div>
+                 {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+                   <button onClick={() => setActiveTab('staff-attendance')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'staff-attendance' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                     <UserCheck className="w-4 h-4 shrink-0" /> Staff Attendance
+                   </button>
+                 )}
+                 {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') && (
+                   <button onClick={() => setActiveTab('assets')} className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === 'assets' ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                     <ClipboardList className="w-4 h-4 shrink-0" /> Asset Register
+                   </button>
+                 )}
+               </nav>
             </div>
           </aside>
 
@@ -1678,6 +1827,18 @@ export default function App() {
                   id: 'import',
                   icon: Upload,
                   label: 'Import',
+                  show: (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator')
+                },
+                {
+                  id: 'staff-attendance',
+                  icon: UserCheck,
+                  label: 'Staff',
+                  show: (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher')
+                },
+                {
+                  id: 'assets',
+                  icon: ClipboardList,
+                  label: 'Assets',
                   show: (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator')
                 }
               ].filter(t => t.show).slice(0, 5).map((tab) => {
@@ -2321,33 +2482,43 @@ export default function App() {
         )}
 
         {/* 2. GRADES MATRIX GRID PANEL */}
-            {activeTab === 'grades' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+            {activeTab === 'grades' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student') && (
           <div className="space-y-6" id="grades-view-panel">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-3xl font-black tracking-tight text-slate-900">Academic Gradebook Matrix</h2>
-                <p className="text-slate-500 mt-1">Record homework scores, monitor averages, and customize curriculum components.</p>
+                <h2 className="text-3xl font-black tracking-tight text-slate-900">
+                  {currentUser.role === 'Student' ? 'My Grades' : 'Academic Gradebook Matrix'}
+                </h2>
+                <p className="text-slate-500 mt-1">
+                  {currentUser.role === 'Student'
+                    ? 'Your personal academic scores and subject averages.'
+                    : currentUser.role === 'Teacher' && mySubject
+                      ? `Showing assignments for your subject: ${mySubject}`
+                      : 'Record homework scores, monitor averages, and customize curriculum components.'}
+                </p>
               </div>
+              {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') && (
               <div className="flex flex-wrap gap-2.5">
-                <button 
-                  onClick={() => setPrintDoc({ type: 'class-report' })}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-widest px-5 py-3.5 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] transform hover:-translate-y-0.5 transition-all text-center cursor-pointer"
-                  id="btn-print-class-report"
-                >
+                <button onClick={() => setPrintDoc({ type: 'class-report' })}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-widest px-5 py-3.5 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] transform hover:-translate-y-0.5 transition-all text-center cursor-pointer">
                   🖨️ Class Results PDF
                 </button>
-                <button 
-                  onClick={() => setIsAddingAssignment(true)}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase tracking-widest px-5 py-3.5 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] transform hover:-translate-y-0.5 transition-all"
-                  id="btn-add-assignment"
-                >
-                  <Plus className="w-4 h-4" />
-                  Add Assignment
+                <button onClick={() => setIsAddingAssignment(true)}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase tracking-widest px-5 py-3.5 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] transform hover:-translate-y-0.5 transition-all">
+                  <Plus className="w-4 h-4" /> Add Assignment
                 </button>
               </div>
+              )}
+              {currentUser.role === 'Student' && myStudentId && (
+                <button onClick={() => setPrintDoc({ type: 'results', studentId: myStudentId })}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-widest px-5 py-3 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] hover:-translate-y-0.5 transition-all">
+                  🖨️ My Report Card PDF
+                </button>
+              )}
             </div>
 
-            {/* Subject Filters Header Segment */}
+            {/* Subject Filters — admin only */}
+            {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') && (
             <div className="bg-white p-4 rounded-3xl border-2 border-slate-200 flex flex-wrap gap-2 items-center" id="subject-filters-bar">
               <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mr-2">Curriculum Filter:</span>
               {['All', 'Mathematics', 'Science', 'English Literature', 'History', 'Art & Design'].map((subj) => (
@@ -2364,9 +2535,10 @@ export default function App() {
                 </button>
               ))}
             </div>
+            )}
 
-            {/* Add Assignment Form Modal */}
-            {isAddingAssignment && (
+            {/* Add Assignment Form Modal — admin only */}
+            {isAddingAssignment && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') && (
               <div className="bg-slate-50 p-6 rounded-3xl border-3 border-slate-900 shadow-[6px_6px_0px_#0f172a] relative animate-in fade-in zoom-in duration-200">
                 <button 
                   onClick={() => setIsAddingAssignment(false)}
@@ -2452,12 +2624,83 @@ export default function App() {
               </div>
             )}
 
-            {/* Editable Grades Matrix Sheet */}
+            {/* ── Student: personal read-only grades view ── */}
+            {currentUser.role === 'Student' && (() => {
+              const sid = myStudentId;
+              if (!sid) return (
+                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-6 text-center text-amber-800 font-bold text-sm">
+                  Your account is not linked to a student record. Contact the administrator.
+                </div>
+              );
+              const myGrades = grades.filter(g => g.studentId === sid);
+              const subjectGroups = Array.from(new Set(assignments.map(a => a.subject)));
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    {subjectGroups.map(subj => {
+                      const subjAsgs = assignments.filter(a => a.subject === subj);
+                      let earned = 0, total = 0;
+                      subjAsgs.forEach(a => { const g = myGrades.find(gr => gr.assignmentId === a.id); if (g) { earned += g.score; total += a.maxPoints; } });
+                      const pct = total > 0 ? Math.round((earned / total) * 100) : 0;
+                      return (
+                        <div key={subj} className="bg-white border-2 border-slate-200 rounded-2xl p-4">
+                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 truncate">{subj}</p>
+                          <p className={`text-2xl font-black mt-1 ${pct >= 70 ? 'text-emerald-600' : 'text-rose-600'}`}>{pct}%</p>
+                          <p className="text-[10px] text-slate-400 font-mono">{earned}/{total} pts</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="bg-white border-2 border-slate-200 rounded-3xl overflow-hidden">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-slate-900 text-white">
+                        <tr>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest">Assignment</th>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest">Subject</th>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest text-center">Score</th>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest text-center">Grade</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {assignments.length === 0 ? (
+                          <tr><td colSpan={4} className="px-5 py-10 text-center text-slate-400 text-sm">No assignments yet.</td></tr>
+                        ) : assignments.map(asg => {
+                          const g = myGrades.find(gr => gr.assignmentId === asg.id);
+                          const score = g ? g.score : null;
+                          const pct = score !== null ? Math.round((score / asg.maxPoints) * 100) : null;
+                          return (
+                            <tr key={asg.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="px-5 py-3 font-bold text-slate-900 text-sm">{asg.title}</td>
+                              <td className="px-5 py-3 text-xs text-indigo-600 font-bold">{asg.subject}</td>
+                              <td className="px-5 py-3 text-center font-mono font-bold text-slate-700 text-sm">
+                                {score !== null ? `${score} / ${asg.maxPoints}` : <span className="text-slate-300 text-xs">Not graded</span>}
+                              </td>
+                              <td className="px-5 py-3 text-center">
+                                {pct !== null ? (
+                                  <span className={`px-2 py-1 rounded-lg text-xs font-black ${pct >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                                    {getLetterGrade(pct)} ({pct}%)
+                                  </span>
+                                ) : <span className="text-slate-300 text-xs">—</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* ── Teacher / Admin: editable gradebook matrix ── */}
+            {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
             <div className="bg-white border-2 border-slate-200 rounded-3xl overflow-hidden shadow-xs">
               <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-black tracking-tight text-slate-900">Score Entry Spreadsheet</h3>
-                  <p className="text-xs text-slate-400">Values update instantly and bounded below maximum specified points.</p>
+                  <p className="text-xs text-slate-400">
+                    {currentUser.role === 'Teacher' ? `Showing ${mySubject || 'all'} assignments. You can edit scores for your subject only.` : 'Values update instantly and bounded below maximum specified points.'}
+                  </p>
                 </div>
                 <div className="flex gap-2 text-[10px] font-mono shrink-0">
                   <span className="bg-indigo-50 text-indigo-700 px-2 py-1 rounded-sm border border-indigo-100 font-bold">Press Enter after typing</span>
@@ -2472,15 +2715,14 @@ export default function App() {
                       <th className="px-6 py-4 sticky left-0 bg-slate-50 z-10 w-[240px]">Student Index Name</th>
                       <th className="px-6 py-4 text-center w-[120px]">Overall GPA</th>
                       {assignments
-                        .filter(asg => selectedSubjectFilter === 'All' || asg.subject === selectedSubjectFilter)
+                        .filter(asg => {
+                          if (currentUser.role === 'Teacher') return mySubject ? asg.subject === mySubject : true;
+                          return selectedSubjectFilter === 'All' || asg.subject === selectedSubjectFilter;
+                        })
                         .map(asg => (
                           <th key={asg.id} className="px-4 py-4 text-center hover:bg-slate-100 transition-all border-l border-slate-100 min-w-[140px]">
-                            <div className="text-[10px] font-black text-slate-800 tracking-tight line-clamp-1 truncate" title={asg.title}>
-                              {asg.title}
-                            </div>
-                            <div className="text-[9px] text-slate-500 font-normal normal-case pt-0.5 font-mono">
-                              Max: <span className="font-bold">{asg.maxPoints} pts</span>
-                            </div>
+                            <div className="text-[10px] font-black text-slate-800 tracking-tight line-clamp-1 truncate" title={asg.title}>{asg.title}</div>
+                            <div className="text-[9px] text-slate-500 font-normal normal-case pt-0.5 font-mono">Max: <span className="font-bold">{asg.maxPoints} pts</span></div>
                             <span className="text-[8px] tracking-widest text-indigo-600 uppercase block leading-none pt-0.5">{asg.subject}</span>
                           </th>
                         ))
@@ -2493,139 +2735,186 @@ export default function App() {
                       return paginatedStudents.map(student => {
                         const overallAvg = calculateStudentAverage(student.id);
                         const letterGrade = getLetterGrade(overallAvg);
-
                         return (
                           <tr key={student.id} className="hover:bg-slate-50/60 transition-colors">
                             <td className="px-6 py-4 font-black text-slate-900 sticky left-0 bg-white hover:bg-slate-50/60 z-10 border-r border-slate-100 shadow-[2px_0_5px_rgba(0,0,0,0.01)]">
                               <div className="flex items-center justify-between gap-2">
                                 <span>{student.name}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setPrintDoc({ type: 'results', studentId: student.id })}
-                                  className="inline-flex items-center gap-1 text-[9px] font-mono text-indigo-600 hover:text-indigo-800 font-bold bg-indigo-100/60 hover:bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 rounded cursor-pointer transition-all shrink-0"
-                                  title="Print Student Report Card"
-                                >
+                                {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator') && (
+                                <button type="button" onClick={() => setPrintDoc({ type: 'results', studentId: student.id })}
+                                  className="inline-flex items-center gap-1 text-[9px] font-mono text-indigo-600 hover:text-indigo-800 font-bold bg-indigo-100/60 hover:bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 rounded cursor-pointer transition-all shrink-0">
                                   🖨️ PDF
                                 </button>
+                                )}
                               </div>
                               <span className="block text-[9px] text-slate-400 font-bold font-mono uppercase tracking-wider mt-0.5">ID: {student.id}</span>
                             </td>
                             <td className="px-6 py-4 text-center">
-                              <span className={`px-2 py-1.5 rounded-lg text-xs font-black font-mono block ${
-                                overallAvg >= 85 ? 'text-emerald-700 bg-emerald-50' : 
-                                overallAvg >= 70 ? 'text-indigo-700 bg-indigo-50' : 
-                                'text-rose-700 bg-rose-50'
-                              }`}>
+                              <span className={`px-2 py-1.5 rounded-lg text-xs font-black font-mono block ${overallAvg >= 85 ? 'text-emerald-700 bg-emerald-50' : overallAvg >= 70 ? 'text-indigo-700 bg-indigo-50' : 'text-rose-700 bg-rose-50'}`}>
                                 {overallAvg}% ({letterGrade})
                               </span>
                             </td>
-
-                          {assignments
-                            .filter(asg => selectedSubjectFilter === 'All' || asg.subject === selectedSubjectFilter)
-                            .map(asg => {
-                              const gradeObj = grades.find(g => g.studentId === student.id && g.assignmentId === asg.id);
-                              const currentScore = gradeObj ? gradeObj.score : 0;
-                              
-                              return (
-                                <td key={asg.id} className="px-3 py-3 text-center border-l border-slate-100">
-                                  <div className="flex items-center justify-center gap-1.5">
-                                    <input 
-                                      type="number"
-                                      min="0"
-                                      max={asg.maxPoints}
-                                      value={currentScore}
-                                      onChange={(e) => handleScoreChange(student.id, asg.id, e.target.value)}
-                                      className="w-16 p-1 bg-slate-50 rounded-lg text-center border border-slate-200 text-xs font-mono font-bold hover:bg-slate-100 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden transition-all"
-                                    />
-                                    <span className="text-[10px] text-slate-400 font-mono font-medium">/&nbsp;{asg.maxPoints}</span>
-                                  </div>
-                                </td>
-                              );
-                            })
-                          }
-                        </tr>
-                      );
-                    });
-                  })()}
+                            {assignments
+                              .filter(asg => {
+                                if (currentUser.role === 'Teacher') return mySubject ? asg.subject === mySubject : true;
+                                return selectedSubjectFilter === 'All' || asg.subject === selectedSubjectFilter;
+                              })
+                              .map(asg => {
+                                const gradeObj = grades.find(g => g.studentId === student.id && g.assignmentId === asg.id);
+                                const currentScore = gradeObj ? gradeObj.score : 0;
+                                const canEdit = currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' ||
+                                  (currentUser.role === 'Teacher' && asg.subject === mySubject);
+                                return (
+                                  <td key={asg.id} className="px-3 py-3 text-center border-l border-slate-100">
+                                    <div className="flex items-center justify-center gap-1.5">
+                                      {canEdit ? (
+                                        <input type="number" min="0" max={asg.maxPoints} value={currentScore}
+                                          onChange={(e) => handleScoreChange(student.id, asg.id, e.target.value)}
+                                          className="w-16 p-1 bg-slate-50 rounded-lg text-center border border-slate-200 text-xs font-mono font-bold hover:bg-slate-100 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-hidden transition-all" />
+                                      ) : (
+                                        <span className="w-16 text-center text-xs font-mono font-bold text-slate-600">{currentScore}</span>
+                                      )}
+                                      <span className="text-[10px] text-slate-400 font-mono font-medium">/&nbsp;{asg.maxPoints}</span>
+                                    </div>
+                                  </td>
+                                );
+                              })
+                            }
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>
             </div>
+            )}
           </div>
         )}
 
         {/* 3. ATTENDANCE TRACKER PANEL */}
-            {activeTab === 'attendance' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+            {activeTab === 'attendance' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student') && (
           <div className="space-y-6" id="attendance-view-panel">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-3xl font-black tracking-tight text-slate-900">Weekly Attendance Tracker</h2>
-                <p className="text-slate-500 mt-1">Select date calendars, batch execute present statuses, and capture unexcused remarks.</p>
+                <h2 className="text-3xl font-black tracking-tight text-slate-900">
+                  {currentUser.role === 'Student' ? 'My Attendance Record' : 'Weekly Attendance Tracker'}
+                </h2>
+                <p className="text-slate-500 mt-1">
+                  {currentUser.role === 'Student' ? 'Your personal attendance history across all dates.' : 'Select date calendars, batch execute present statuses, and capture unexcused remarks.'}
+                </p>
               </div>
-
-              {/* Set All Batch buttons */}
+              {/* Batch buttons — admin/teacher only */}
+              {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
               <div className="flex flex-wrap gap-2 shrink-0">
-                <button 
-                  onClick={() => setAllAttendanceForDay('Present')}
-                  className="px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
-                >
+                <button onClick={() => setAllAttendanceForDay('Present')}
+                  className="px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-xl text-xs font-bold uppercase tracking-wider transition-all">
                   Mark All Present
                 </button>
-                <button 
-                  onClick={() => setAllAttendanceForDay('Absent')}
-                  className="px-4 py-2 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
-                >
+                <button onClick={() => setAllAttendanceForDay('Absent')}
+                  className="px-4 py-2 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 rounded-xl text-xs font-bold uppercase tracking-wider transition-all">
                   Mark All Absent
                 </button>
               </div>
+              )}
             </div>
 
-            {/* Attendance Tool Bar */}
+            {/* Date picker + stats — teacher/admin only */}
+            {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
             <div className="bg-white p-5 rounded-3xl border-2 border-slate-200 flex flex-col sm:flex-row gap-4 justify-between items-center shadow-xs">
               <div className="flex items-center gap-3 w-full sm:w-auto">
                 <Calendar className="w-5 h-5 text-indigo-600 shrink-0" />
                 <span className="text-xs font-black uppercase tracking-widest text-slate-500 shrink-0">Selected date:</span>
-                <input 
-                  type="date"
-                  value={attendanceDate}
-                  onChange={(e) => setAttendanceDate(e.target.value)}
-                  className="p-2.5 bg-slate-50 hover:bg-slate-100 cursor-pointer rounded-xl border border-slate-200 text-sm font-mono font-semibold text-slate-800 transition-all focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:bg-white"
-                />
+                <input type="date" value={attendanceDate} onChange={(e) => setAttendanceDate(e.target.value)}
+                  className="p-2.5 bg-slate-50 hover:bg-slate-100 cursor-pointer rounded-xl border border-slate-200 text-sm font-mono font-semibold text-slate-800 transition-all focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:bg-white" />
               </div>
-
-              {/* Day stats preview */}
               <div className="flex gap-4 text-xs font-mono">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="text-slate-500">Present Today: <b>{attendance.filter(r => r.date === attendanceDate && r.status === 'Present').length}</b></span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                  <span className="text-slate-500">Late/Excused: <b>{attendance.filter(r => r.date === attendanceDate && (r.status === 'Late' || r.status === 'Excused')).length}</b></span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                  <span className="text-slate-500">Absent: <b className="text-rose-600">{attendance.filter(r => r.date === attendanceDate && r.status === 'Absent').length}</b></span>
-                </div>
+                <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /><span className="text-slate-500">Present: <b>{attendance.filter(r => r.date === attendanceDate && r.status === 'Present').length}</b></span></div>
+                <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /><span className="text-slate-500">Late/Excused: <b>{attendance.filter(r => r.date === attendanceDate && (r.status === 'Late' || r.status === 'Excused')).length}</b></span></div>
+                <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" /><span className="text-slate-500">Absent: <b className="text-rose-600">{attendance.filter(r => r.date === attendanceDate && r.status === 'Absent').length}</b></span></div>
               </div>
             </div>
+            )}
 
-            {/* Attendance Table */}
+            {/* ── Student: personal read-only attendance history ── */}
+            {currentUser.role === 'Student' && (() => {
+              const sid = myStudentId;
+              if (!sid) return (
+                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-6 text-center text-amber-800 font-bold text-sm">
+                  Your account is not linked to a student record. Contact the administrator.
+                </div>
+              );
+              const myRecords = visibleAttendance.slice().sort((a, b) => b.date.localeCompare(a.date));
+              const presentCount = myRecords.filter(r => r.status === 'Present').length;
+              const absentCount  = myRecords.filter(r => r.status === 'Absent').length;
+              const lateCount    = myRecords.filter(r => r.status === 'Late').length;
+              const rate = myRecords.length > 0 ? Math.round(((presentCount + lateCount) / myRecords.length) * 100) : 100;
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    {[
+                      { label: 'Attendance Rate', value: `${rate}%`, cls: rate >= 80 ? 'text-emerald-600' : 'text-rose-600' },
+                      { label: 'Present',  value: presentCount, cls: 'text-emerald-600' },
+                      { label: 'Absent',   value: absentCount,  cls: 'text-rose-600' },
+                      { label: 'Late',     value: lateCount,    cls: 'text-amber-600' },
+                    ].map(c => (
+                      <div key={c.label} className="bg-white border-2 border-slate-200 rounded-2xl p-4">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{c.label}</p>
+                        <p className={`text-2xl font-black mt-1 ${c.cls}`}>{c.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="bg-white border-2 border-slate-200 rounded-3xl overflow-hidden">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-slate-900 text-white">
+                        <tr>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest">Date</th>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest text-center">Status</th>
+                          <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest">Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {myRecords.length === 0 ? (
+                          <tr><td colSpan={3} className="px-5 py-10 text-center text-slate-400 text-sm">No attendance records yet.</td></tr>
+                        ) : myRecords.map(r => {
+                          const badge =
+                            r.status === 'Present'  ? 'bg-emerald-100 text-emerald-700' :
+                            r.status === 'Absent'   ? 'bg-rose-100 text-rose-700' :
+                            r.status === 'Late'     ? 'bg-amber-100 text-amber-700' :
+                                                      'bg-indigo-100 text-indigo-700';
+                          return (
+                            <tr key={r.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="px-5 py-3 font-mono font-bold text-slate-700 text-sm">{r.date}</td>
+                              <td className="px-5 py-3 text-center">
+                                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${badge}`}>{r.status}</span>
+                              </td>
+                              <td className="px-5 py-3 text-xs text-slate-500">{r.notes || '—'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* ── Teacher / Admin: editable attendance register ── */}
+            {(currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
             <div className="bg-white border-2 border-slate-200 rounded-3xl overflow-hidden shadow-xs">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black text-slate-400 uppercase tracking-widest">
                   <tr>
-                    <th className="px-6 py-4">Student Index name</th>
-                    <th className="px-6 py-4 text-center">Roster Attendance Record Status for {attendanceDate}</th>
-                    <th className="px-6 py-4 w-[240px]">Optional remarks & Excusal details</th>
+                    <th className="px-6 py-4">Student</th>
+                    <th className="px-6 py-4 text-center">Status for {attendanceDate}</th>
+                    <th className="px-6 py-4 w-[240px]">Remarks / Excusal</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {students.map(student => {
-                    const record = attendance.filter(r => r.date === attendanceDate).find(r => r.studentId === student.id);
+                    const record   = attendance.filter(r => r.date === attendanceDate).find(r => r.studentId === student.id);
                     const statusVal = record ? record.status : 'Present';
-                    const noteVal = record ? record.notes || '' : '';
-
+                    const noteVal   = record ? record.notes || '' : '';
                     return (
                       <tr key={student.id} className="hover:bg-slate-50/60 transition-colors">
                         <td className="px-6 py-4">
@@ -2633,21 +2922,16 @@ export default function App() {
                           <p className="text-[10px] text-indigo-600 font-mono font-bold mt-0.5 uppercase tracking-wider">ID: {student.id} • {student.gradeLevel}</p>
                         </td>
                         <td className="px-6 py-4">
-                          {/* Radio style badge options */}
                           <div className="flex justify-center items-center gap-2">
                             {(['Present', 'Late', 'Absent', 'Excused'] as AttendanceStatus[]).map((status) => {
                               let style = '';
                               if (status === 'Present') style = statusVal === 'Present' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-slate-55 border-slate-200 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700';
-                              if (status === 'Late') style = statusVal === 'Late' ? 'bg-amber-500 text-white border-amber-600' : 'bg-slate-55 border-slate-200 text-slate-500 hover:bg-amber-50 hover:text-amber-700';
-                              if (status === 'Absent') style = statusVal === 'Absent' ? 'bg-rose-500 text-white border-rose-600' : 'bg-slate-55 border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-700';
+                              if (status === 'Late')    style = statusVal === 'Late'    ? 'bg-amber-500 text-white border-amber-600'   : 'bg-slate-55 border-slate-200 text-slate-500 hover:bg-amber-50 hover:text-amber-700';
+                              if (status === 'Absent')  style = statusVal === 'Absent'  ? 'bg-rose-500 text-white border-rose-600'     : 'bg-slate-55 border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-700';
                               if (status === 'Excused') style = statusVal === 'Excused' ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-slate-55 border-slate-200 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700';
-
                               return (
-                                <button
-                                  key={status}
-                                  onClick={() => updateAttendanceStatus(student.id, status)}
-                                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all ${style}`}
-                                >
+                                <button key={status} onClick={() => updateAttendanceStatus(student.id, status)}
+                                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all ${style}`}>
                                   {status}
                                 </button>
                               );
@@ -2655,13 +2939,9 @@ export default function App() {
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <input 
-                            type="text"
-                            placeholder="e.g. Doctor note check..."
-                            value={noteVal}
+                          <input type="text" placeholder="e.g. Doctor note..." value={noteVal}
                             onChange={(e) => updateAttendanceStatus(student.id, statusVal, e.target.value)}
-                            className="w-full px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-hidden focus:ring-1 focus:ring-indigo-500 transition-all focus:bg-white"
-                          />
+                            className="w-full px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-hidden focus:ring-1 focus:ring-indigo-500 transition-all focus:bg-white" />
                         </td>
                       </tr>
                     );
@@ -2669,6 +2949,7 @@ export default function App() {
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         )}
 
@@ -3512,6 +3793,185 @@ export default function App() {
               </div>
 
             </div>
+
+            {/* ── Subscriptions & Demo Accounts ─────────────────────────── */}
+            <div className="bg-white border-2 border-slate-900 rounded-3xl shadow-[4px_4px_0px_#0f172a] overflow-hidden">
+              <div className="px-6 py-4 bg-slate-900 text-white flex items-center gap-3">
+                <Crown className="w-5 h-5 text-amber-400" />
+                <div>
+                  <h3 className="font-black tracking-tight text-base">Subscriptions & Demo Access</h3>
+                  <p className="text-[10px] text-slate-400 font-semibold mt-0.5">Manage account plans, extend access, or create 1-day demo accounts.</p>
+                </div>
+              </div>
+              <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+                {/* ── Create demo account ── */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                    <Zap className="w-4 h-4 text-slate-500" />
+                    <h4 className="font-black text-slate-900 text-sm">Create Demo Account</h4>
+                    <span className="ml-auto text-[10px] font-black bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full border border-slate-200">24 hrs</span>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Generates a temporary account that auto-expires after 1 day. Useful for school tours, open days, or prospective parents.
+                  </p>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const nameEl  = form.elements.namedItem('demoName')  as HTMLInputElement;
+                      const emailEl = form.elements.namedItem('demoEmail') as HTMLInputElement;
+                      const roleEl  = form.elements.namedItem('demoRole')  as HTMLSelectElement;
+                      const passEl  = form.elements.namedItem('demoPass')  as HTMLInputElement;
+                      if (!nameEl.value.trim() || !emailEl.value.trim() || !passEl.value.trim()) return;
+                      try {
+                        const res  = await fetch('/api/create-demo', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ name: nameEl.value.trim(), email: emailEl.value.trim().toLowerCase(), role: roleEl.value }),
+                        });
+                        const data = await res.json();
+                        if (!data.success) { alert('Error: ' + data.error); return; }
+                        localStorage.setItem('sms_password_' + data.account.email, passEl.value);
+                        setAccounts(prev => [...prev, data.account]);
+                        alert(`✅ Demo account created for ${data.account.name}\nEmail: ${data.account.email}\nExpires: ${data.account.subscriptionExpiry}`);
+                        form.reset();
+                      } catch { alert('Server error — make sure the backend is running.'); }
+                    }}
+                    className="space-y-3"
+                  >
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Full Name</label>
+                        <input name="demoName" type="text" required placeholder="e.g. John Visitor"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Email</label>
+                        <input name="demoEmail" type="email" required placeholder="demo@school.edu"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Role</label>
+                        <select name="demoRole"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400">
+                          <option value="Teacher">Teacher</option>
+                          <option value="Parent">Parent</option>
+                          <option value="Student">Student</option>
+                          <option value="Administrator">Administrator</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Password</label>
+                        <input name="demoPass" type="password" required minLength={6} placeholder="Min 6 chars"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400" />
+                      </div>
+                    </div>
+                    <button type="submit"
+                      className="w-full bg-slate-800 hover:bg-slate-700 text-white text-xs font-black uppercase tracking-widest py-2.5 rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] transition-all flex items-center justify-center gap-2">
+                      <Zap className="w-3.5 h-3.5" /> Generate Demo Account
+                    </button>
+                  </form>
+                </div>
+
+                {/* ── Activate / extend subscription ── */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                    <Crown className="w-4 h-4 text-amber-500" />
+                    <h4 className="font-black text-slate-900 text-sm">Activate / Extend Subscription</h4>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Select an account and choose a plan to activate or extend their access period.
+                  </p>
+
+                  {/* Plan reference table */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { plan: 'demo',     days: 1,   label: 'Demo',     cls: 'bg-slate-100 border-slate-300 text-slate-700' },
+                      { plan: 'basic',    days: 30,  label: 'Basic',    cls: 'bg-blue-50 border-blue-300 text-blue-700' },
+                      { plan: 'standard', days: 90,  label: 'Standard', cls: 'bg-indigo-50 border-indigo-300 text-indigo-700' },
+                      { plan: 'premium',  days: 365, label: 'Premium',  cls: 'bg-amber-50 border-amber-300 text-amber-700' },
+                    ].map(p => (
+                      <div key={p.plan} className={`border-2 ${p.cls} rounded-xl p-2 text-center`}>
+                        <p className="text-[10px] font-black uppercase tracking-wider">{p.label}</p>
+                        <p className="text-lg font-black mt-0.5">{p.days}</p>
+                        <p className="text-[9px] font-semibold opacity-70">days</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form     = e.currentTarget;
+                      const accEl    = form.elements.namedItem('subAccount') as HTMLSelectElement;
+                      const planEl   = form.elements.namedItem('subPlan')    as HTMLSelectElement;
+                      const daysEl   = form.elements.namedItem('subDays')    as HTMLInputElement;
+                      const accountId = accEl.value;
+                      const plan      = planEl.value;
+                      const days      = daysEl.value ? parseInt(daysEl.value) : undefined;
+                      if (!accountId || !plan) return;
+                      try {
+                        const res  = await fetch('/api/subscription/activate', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ accountId, plan, days }),
+                        });
+                        const data = await res.json();
+                        if (!data.success) { alert('Error: ' + data.error); return; }
+                        // Update local accounts state so the UI reflects immediately
+                        setAccounts(prev => prev.map(a =>
+                          a.id === accountId
+                            ? { ...a, subscriptionPlan: plan as any, subscriptionExpiry: data.subscriptionExpiry }
+                            : a
+                        ));
+                        const target = accounts.find(a => a.id === accountId);
+                        alert(`✅ ${plan.charAt(0).toUpperCase() + plan.slice(1)} plan activated for ${target?.name ?? accountId}\nExpires: ${data.subscriptionExpiry}`);
+                        form.reset();
+                      } catch { alert('Server error — make sure the backend is running.'); }
+                    }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Account</label>
+                      <select name="subAccount" required
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400">
+                        <option value="">— Select account —</option>
+                        {accounts.filter(a => a.role !== 'Super Admin').map(a => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} ({a.role}){a.subscriptionExpiry ? ` · expires ${a.subscriptionExpiry}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Plan</label>
+                        <select name="subPlan" required
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400">
+                          <option value="">— Select plan —</option>
+                          <option value="demo">Demo (1 day)</option>
+                          <option value="basic">Basic (30 days)</option>
+                          <option value="standard">Standard (90 days)</option>
+                          <option value="premium">Premium (365 days)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 block mb-1">Custom Days (optional)</label>
+                        <input name="subDays" type="number" min="1" max="3650" placeholder="Leave blank for default"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-400" />
+                      </div>
+                    </div>
+                    <button type="submit"
+                      className="w-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-black uppercase tracking-widest py-2.5 rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#0f172a] transition-all flex items-center justify-center gap-2">
+                      <Crown className="w-3.5 h-3.5" /> Activate Plan
+                    </button>
+                  </form>
+                </div>
+
+              </div>
+            </div>
+
           </div>
         )}
 
@@ -3871,7 +4331,28 @@ export default function App() {
           </div>
         )}
 
-            {/* 7. CLASS TIMETABLE */}
+        {/* 6. STAFF ATTENDANCE REGISTER */}
+        {activeTab === 'staff-attendance' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+          <StaffAttendanceRegister
+            accounts={accounts}
+            staffAttendance={staffAttendance}
+            setStaffAttendance={setStaffAttendance}
+            saveStaffAttendance={saveStaffAttendance}
+            currentUserRole={currentUser.role}
+          />
+        )}
+
+        {/* 7. ASSET REGISTER */}
+        {activeTab === 'assets' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher') && (
+          <AssetRegister
+            assets={assets}
+            setAssets={setAssets}
+            saveAsset={saveAsset}
+            currentUserRole={currentUser.role}
+          />
+        )}
+
+        {/* 8. CLASS TIMETABLE */}
             {activeTab === 'timetable' && (currentUser.role === 'Super Admin' || currentUser.role === 'Administrator' || currentUser.role === 'Teacher' || currentUser.role === 'Student') && (
               <TimetableModule currentUserRole={currentUser.role} />
             )}
@@ -4116,10 +4597,12 @@ export default function App() {
                 </div>
               </div>
 
-            </div>
-          </div>
+</div>
         </div>
-      )}
+      </div>
+    )}
+
+
 
       {/* Aesthetic Footer Branding Area */}
       <footer className="bg-slate-900 text-slate-400 py-10 mt-12 border-t-4 border-slate-950 px-8 flex flex-col md:flex-row md:items-center justify-between gap-4 font-sans">

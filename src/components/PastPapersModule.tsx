@@ -1,5 +1,5 @@
-﻿import React, { useState, useRef } from 'react';
-import { FileText, Download, Upload, Search, Trash2, X } from 'lucide-react';
+﻿import React, { useState, useRef, useEffect } from 'react';
+import { FileText, Download, Upload, Search, Trash2, X, RefreshCw, CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 export interface PastPaper {
@@ -36,19 +36,41 @@ const CLASSES = ['All', 'Form 1', 'Form 2', 'Form 3', 'Form 4', 'Grade 8', 'Grad
 interface Props { currentUserRole: string; currentUserName: string; }
 
 export default function PastPapersModule({ currentUserRole, currentUserName }: Props) {
-  const [papers, setPapers] = useState<PastPaper[]>(SEED_PAPERS);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [papers, setPapers]               = useState<PastPaper[]>([]);
+  const [loading, setLoading]             = useState(true);
+  const [saveStatus, setSaveStatus]       = useState<'idle'|'saving'|'saved'|'error'>('idle');
+  const [searchQuery, setSearchQuery]     = useState('');
   const [subjectFilter, setSubjectFilter] = useState('All');
-  const [classFilter, setClassFilter] = useState('All');
+  const [classFilter, setClassFilter]     = useState('All');
   const [isAddingPaper, setIsAddingPaper] = useState(false);
+  const [papersPage, setPapersPage]       = useState(1);
+  const PAPERS_PAGE_SIZE = 9;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [paperForm, setPaperForm] = useState({
-    title: '', subject: 'Mathematics', examType: 'KCSE' as PastPaper['examType'],
-    year: '2025', term: '' as '' | 'Term 1' | 'Term 2' | 'Term 3', class: 'Form 4',
-    uploadedBy: currentUserName
+  const [paperForm, setPaperForm]         = useState({
+    title: '', subject: 'Mathematics', examType: 'CAT' as PastPaper['examType'],
+    year: String(new Date().getFullYear()),
+    term: '' as '' | 'Term 1' | 'Term 2' | 'Term 3',
+    class: 'Form 4',
+    uploadedBy: currentUserName,
   });
 
   const canEdit = ['Super Admin', 'Administrator', 'Teacher'].includes(currentUserRole);
+
+  // ── Load from DB on mount ─────────────────────────────────────────────────
+  useEffect(() => {
+    fetch('/api/load-all')
+      .then(r => r.json())
+      .then(data => {
+        if (Array.isArray(data.pastPapers) && data.pastPapers.length > 0) {
+          setPapers(data.pastPapers);
+        } else {
+          // Show seed data only when DB is empty
+          setPapers(SEED_PAPERS);
+        }
+      })
+      .catch(() => setPapers(SEED_PAPERS))
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredPapers = papers.filter(p => {
     const matchSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase()) || p.subject.toLowerCase().includes(searchQuery.toLowerCase());
@@ -57,29 +79,100 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
     return matchSearch && matchSubject && matchClass;
   });
 
+  const papersTotalPages = Math.max(1, Math.ceil(filteredPapers.length / PAPERS_PAGE_SIZE));
+  const safePapersPage   = Math.min(papersPage, papersTotalPages);
+  const pagedPapers      = filteredPapers.slice((safePapersPage - 1) * PAPERS_PAGE_SIZE, safePapersPage * PAPERS_PAGE_SIZE);
+
   const handleDownload = (paper: PastPaper) => {
-    setPapers(prev => prev.map(p => p.id === paper.id ? { ...p, downloads: p.downloads + 1 } : p));
-    alert(`Downloading: ${paper.title}`);
+    // Increment download count
+    const updated = { ...paper, downloads: paper.downloads + 1 };
+    setPapers(prev => prev.map(p => p.id === paper.id ? updated : p));
+    // Persist updated download count
+    fetch('/api/past-papers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...updated }),
+    }).catch(() => {});
+
+    // If real file data exists, trigger actual download
+    if (paper.fileUrl && paper.fileUrl !== '#' && paper.fileUrl.startsWith('data:')) {
+      const a = document.createElement('a');
+      a.href = paper.fileUrl;
+      a.download = paper.title.replace(/[^a-z0-9]/gi, '_') + '.pdf';
+      a.click();
+    } else {
+      alert(`No file attached to "${paper.title}". Please re-upload with a file selected.`);
+    }
   };
 
   const handleAddPaper = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!paperForm.title) { alert('Title is required'); return; }
-    const newPaper: PastPaper = {
-      id: 'pp' + Date.now(), title: paperForm.title, subject: paperForm.subject,
-      examType: paperForm.examType, year: Number(paperForm.year),
-      term: paperForm.term || undefined, class: paperForm.class,
-      uploadedBy: currentUserName, uploadedAt: new Date().toISOString().slice(0, 10),
-      fileUrl: '#', fileSize: 1.0, downloads: 0
+    if (!paperForm.title.trim()) { alert('Title is required'); return; }
+
+    const file = fileInputRef.current?.files?.[0];
+
+    const saveAndClose = (fileUrl: string, fileSize: number) => {
+      const newPaper: PastPaper = {
+        id:          'pp' + Date.now(),
+        title:       paperForm.title.trim(),
+        subject:     paperForm.subject,
+        examType:    paperForm.examType,
+        year:        Number(paperForm.year),
+        term:        paperForm.term || undefined,
+        class:       paperForm.class,
+        uploadedBy:  currentUserName,
+        uploadedAt:  new Date().toISOString().slice(0, 10),
+        fileUrl,
+        fileSize,
+        downloads:   0,
+      };
+
+      setSaveStatus('saving');
+      setPapers(prev => [newPaper, ...prev]);
+
+      fetch('/api/past-papers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newPaper, uploadedAt: new Date().toISOString() }),
+      })
+        .then(r => r.json())
+        .then(data => {
+          if (data.success) {
+            setSaveStatus('saved');
+            setTimeout(() => setSaveStatus('idle'), 3000);
+          } else {
+            setSaveStatus('error');
+            console.error('Past paper save failed:', data.error);
+          }
+        })
+        .catch(err => {
+          setSaveStatus('error');
+          console.error('PastPaper save error:', err);
+        });
+
+      setIsAddingPaper(false);
+      setPaperForm({
+        title: '', subject: 'Mathematics', examType: 'CAT',
+        year: String(new Date().getFullYear()), term: '',
+        class: 'Form 4', uploadedBy: currentUserName,
+      });
+      if (fileInputRef.current) fileInputRef.current.value = '';
     };
-    setPapers(prev => [newPaper, ...prev]);
-    fetch('/api/past-papers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...newPaper, uploadedAt: new Date().toISOString() }),
-    }).catch(err => console.error('PastPaper save error:', err));
-    setIsAddingPaper(false);
-    setPaperForm({ title: '', subject: 'Mathematics', examType: 'KCSE', year: '2025', term: '', class: 'Form 4', uploadedBy: currentUserName });
+
+    if (file) {
+      setSaveStatus('saving');
+      const reader = new FileReader();
+      reader.onload = () => {
+        saveAndClose(reader.result as string, Math.round(file.size / 1024 / 1024 * 100) / 100);
+      };
+      reader.onerror = () => {
+        setSaveStatus('error');
+        alert('Failed to read file. Please try again.');
+      };
+      reader.readAsDataURL(file);
+    } else {
+      saveAndClose('#', 0);
+    }
   };
 
   const handleDeletePaper = (id: string) => {
@@ -115,14 +208,36 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-black tracking-tight text-slate-900">Past Papers</h2>
-          <p className="text-slate-500 mt-1">KCSE, KCPE, mock exams and end-term papers</p>
+          <p className="text-slate-500 mt-1">Upload, download and manage exam papers — saved to MySQL database</p>
         </div>
-        {canEdit && (
-          <button onClick={() => setIsAddingPaper(true)}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase tracking-widest px-4 py-3 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] hover:-translate-y-0.5 transition-all">
-            <Upload className="w-4 h-4" /> Upload Paper
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {saveStatus === 'saving' && (
+            <span className="flex items-center gap-1.5 text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving to DB…
+            </span>
+          )}
+          {saveStatus === 'saved' && (
+            <span className="flex items-center gap-1.5 text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+              <CheckCircle className="w-3.5 h-3.5" /> Saved to database
+            </span>
+          )}
+          {saveStatus === 'error' && (
+            <span className="text-xs font-black text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl">
+              ⚠ Save failed — check console
+            </span>
+          )}
+          {loading && (
+            <span className="flex items-center gap-1.5 text-xs font-black text-slate-500">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Loading…
+            </span>
+          )}
+          {canEdit && (
+            <button onClick={() => setIsAddingPaper(true)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase tracking-widest px-4 py-3 rounded-2xl border-2 border-slate-900 flex items-center gap-2 shadow-[3px_3px_0px_#0f172a] hover:-translate-y-0.5 transition-all">
+              <Upload className="w-4 h-4" /> Upload Paper
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Stats */}
@@ -143,15 +258,15 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+          <input value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setPapersPage(1); }}
             placeholder="Search papers..."
             className="w-full pl-10 pr-4 py-3 border-2 border-slate-200 rounded-xl text-sm focus:border-indigo-500 focus:outline-none" />
         </div>
-        <select value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}
+        <select value={subjectFilter} onChange={e => { setSubjectFilter(e.target.value); setPapersPage(1); }}
           className="border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-black bg-white">
           {SUBJECTS.map(s => <option key={s}>{s}</option>)}
         </select>
-        <select value={classFilter} onChange={e => setClassFilter(e.target.value)}
+        <select value={classFilter} onChange={e => { setClassFilter(e.target.value); setPapersPage(1); }}
           className="border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-black bg-white">
           {CLASSES.map(c => <option key={c}>{c}</option>)}
         </select>
@@ -159,7 +274,7 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
 
       {/* Papers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredPapers.map(paper => (
+        {pagedPapers.map(paper => (
           <div key={paper.id} className="bg-white border-2 border-slate-900 rounded-2xl shadow-[3px_3px_0px_#0f172a] overflow-hidden flex flex-col">
             <div className={`h-2 ${examTypeBar(paper.examType)}`} />
             <div className="p-5 flex-1 space-y-3">
@@ -174,7 +289,13 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
                 <p className="text-xs text-slate-400 font-semibold mt-1">{paper.class} &bull; {paper.subject}</p>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-black bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">{paper.fileSize} MB</span>
+                <span className="text-[10px] font-black bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">
+                  {paper.fileSize > 0 ? `${paper.fileSize} MB` : 'No file'}
+                </span>
+                {paper.fileUrl && paper.fileUrl !== '#' && paper.fileUrl.startsWith('data:')
+                  ? <span className="text-[10px] font-black bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1">✓ File attached</span>
+                  : <span className="text-[10px] font-black bg-amber-50 text-amber-600 px-2 py-0.5 rounded-full">No file</span>
+                }
                 <span className="text-[10px] text-slate-400 font-mono">{paper.downloads} downloads</span>
               </div>
               <p className="text-[10px] text-slate-400">Uploaded by {paper.uploadedBy} on {paper.uploadedAt}</p>
@@ -202,6 +323,31 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
           </div>
         )}
       </div>
+
+      {/* Pagination */}
+      {papersTotalPages > 1 && (
+        <div className="flex items-center justify-between bg-white border-2 border-slate-900 rounded-2xl shadow-[2px_2px_0px_#0f172a] px-5 py-3">
+          <span className="text-[11px] font-black text-slate-400 font-mono">
+            {(safePapersPage - 1) * PAPERS_PAGE_SIZE + 1}–{Math.min(safePapersPage * PAPERS_PAGE_SIZE, filteredPapers.length)} of {filteredPapers.length} papers
+          </span>
+          <div className="flex items-center gap-1">
+            <button onClick={() => setPapersPage(p => Math.max(1, p - 1))} disabled={safePapersPage <= 1}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl border-2 border-slate-300 text-xs font-black text-slate-600 hover:border-indigo-500 disabled:opacity-30 transition-all">
+              <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            </button>
+            {Array.from({length: papersTotalPages}, (_, i) => i + 1).map(p => (
+              <button key={p} onClick={() => setPapersPage(p)}
+                className={`w-8 h-8 rounded-xl text-[11px] font-black border-2 transition-all ${p === safePapersPage ? 'bg-indigo-600 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'}`}>
+                {p}
+              </button>
+            ))}
+            <button onClick={() => setPapersPage(p => Math.min(papersTotalPages, p + 1))} disabled={safePapersPage >= papersTotalPages}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl border-2 border-slate-300 text-xs font-black text-slate-600 hover:border-indigo-500 disabled:opacity-30 transition-all">
+              Next <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Upload Paper Modal */}
       {isAddingPaper && (

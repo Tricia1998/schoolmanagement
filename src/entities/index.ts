@@ -16,3 +16,8 @@ export { PayrollRecord } from './PayrollRecord';
 export { NotificationTemplate } from './NotificationTemplate';
 export { NotificationLog } from './NotificationLog';
 export { BiometricEnrollment } from './BiometricEnrollment';
+export { SchoolSettings } from './SchoolSettings';
+export { HostelAllocation } from './HostelAllocation';
+export { TransportRoute } from './TransportRoute';
+export { StaffAttendance } from './StaffAttendance';
+export { Asset } from './Asset';

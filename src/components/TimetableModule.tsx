@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Calendar, Plus, Trash2, Clock, BookOpen } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Calendar, Plus, Trash2, Clock, BookOpen, RefreshCw } from 'lucide-react';
 
 export type Day = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
 export type Period = { id: string; day: Day; period: number; subject: string; teacher: string; room: string; startTime: string; endTime: string; gradeLevel: string; };
@@ -50,7 +50,9 @@ const INITIAL_PERIODS: Period[] = [
 interface Props { currentUserRole: string; }
 
 export default function TimetableModule({ currentUserRole }: Props) {
-  const [periods, setPeriods] = useState<Period[]>(INITIAL_PERIODS);
+  const [periods, setPeriods] = useState<Period[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saveStatus, setSaveStatus] = useState<'idle'|'saving'|'saved'|'error'>('idle');
   const [selectedGrade, setSelectedGrade] = useState('Form 1');
   const [isAdding, setIsAdding] = useState(false);
   const [form, setForm] = useState({ day: 'Monday' as Day, period: 1, subject: 'Mathematics', teacher: '', room: '', gradeLevel: 'Form 1' });
@@ -60,13 +62,51 @@ export default function TimetableModule({ currentUserRole }: Props) {
 
   const getCell = (day: Day, period: number) => filtered.find(p => p.day === day && p.period === period);
 
+  // ── Load from server on mount ─────────────────────────────────────────────
+  useEffect(() => {
+    fetch('/api/load-all')
+      .then(r => r.json())
+      .then(data => {
+        if (Array.isArray(data.timetablePeriods) && data.timetablePeriods.length > 0) {
+          // DB has data — use it and auto-select the first grade that has periods
+          setPeriods(data.timetablePeriods);
+          const firstGrade = data.timetablePeriods[0]?.gradeLevel;
+          if (firstGrade) setSelectedGrade(firstGrade);
+        } else {
+          // DB is empty — seed with initial data AND save each to DB
+          setPeriods(INITIAL_PERIODS);
+          const firstGrade = INITIAL_PERIODS[0]?.gradeLevel;
+          if (firstGrade) setSelectedGrade(firstGrade);
+          INITIAL_PERIODS.forEach(p => {
+            fetch('/api/timetable-periods', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(p),
+            }).catch(err => console.error('Timetable seed save error:', err));
+          });
+        }
+      })
+      .catch(() => setPeriods(INITIAL_PERIODS))
+      .finally(() => setLoading(false));
+  }, []);
+
   // ── DB sync helpers ───────────────────────────────────────────────────────
   const savePeriod = (p: Period) => {
+    setSaveStatus('saving');
     fetch('/api/timetable-periods', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(p),
-    }).catch(err => console.error('Timetable save error:', err));
+    })
+      .then(r => r.json())
+      .then(() => {
+        setSaveStatus('saved');
+        setTimeout(() => setSaveStatus('idle'), 2500);
+      })
+      .catch(err => {
+        console.error('Timetable save error:', err);
+        setSaveStatus('error');
+      });
   };
 
   const deletePeriodDb = (id: string) => {
@@ -100,12 +140,38 @@ export default function TimetableModule({ currentUserRole }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-black tracking-tight text-slate-900">Class Timetable</h2>
-          <p className="text-slate-500 mt-1">Weekly period schedule per class — subjects, teachers, and rooms.</p>
+          <p className="text-slate-500 mt-1">Weekly period schedule — saved to MySQL database.</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+          {/* DB save status */}
+          {loading && (
+            <span className="flex items-center gap-1.5 text-xs font-black text-slate-500">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Loading…
+            </span>
+          )}
+          {saveStatus === 'saving' && (
+            <span className="flex items-center gap-1.5 text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving to DB…
+            </span>
+          )}
+          {saveStatus === 'saved' && (
+            <span className="flex items-center gap-1.5 text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+              ✓ Saved to database
+            </span>
+          )}
+          {saveStatus === 'error' && (
+            <span className="text-xs font-black text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl">⚠ Save failed</span>
+          )}
           <select value={selectedGrade} onChange={e => setSelectedGrade(e.target.value)}
             className="border-2 border-slate-900 rounded-xl px-3 py-2 text-sm font-black bg-white shadow-[2px_2px_0px_#0f172a] cursor-pointer">
-            {GRADE_LEVELS.map(g => <option key={g}>{g}</option>)}
+            {GRADE_LEVELS.map(g => {
+              const count = periods.filter(p => p.gradeLevel === g).length;
+              return (
+                <option key={g} value={g}>
+                  {g}{count > 0 ? ` (${count} periods)` : ''}
+                </option>
+              );
+            })}
           </select>
           {canEdit && (
             <button onClick={() => setIsAdding(true)}
@@ -113,6 +179,7 @@ export default function TimetableModule({ currentUserRole }: Props) {
               <Plus className="w-4 h-4" /> Add Period
             </button>
           )}
+          {loading && <RefreshCw className="w-4 h-4 text-indigo-400 animate-spin" />}
         </div>
       </div>
 
@@ -174,6 +241,18 @@ export default function TimetableModule({ currentUserRole }: Props) {
       )}
 
       {/* Timetable Grid */}
+      {filtered.length === 0 && !loading && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-5 flex items-center gap-3">
+          <span className="text-2xl">📋</span>
+          <div>
+            <p className="font-black text-amber-800 text-sm">{selectedGrade} has no scheduled periods yet</p>
+            <p className="text-xs text-amber-600 mt-0.5">
+              Grades with data: {[...new Set(periods.map(p => p.gradeLevel))].join(', ') || 'none yet'}
+              {canEdit && ' — use "Add Period" to schedule classes, or switch to a grade with data.'}
+            </p>
+          </div>
+        </div>
+      )}
       <div className="bg-white border-2 border-slate-900 rounded-2xl shadow-[4px_4px_0px_#0f172a] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[700px]">

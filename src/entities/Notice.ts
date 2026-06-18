@@ -26,6 +26,12 @@ export class Notice {
   @Column({ type: 'date' })
   endDate!: Date;
 
+  @Column({ type: 'varchar', length: 50, nullable: true, default: 'Normal' })
+  priority?: string;
+
+  @Column({ type: 'tinyint', default: 0 })
+  pinned!: number;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   createdBy?: string;
 

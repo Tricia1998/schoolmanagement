@@ -28,4 +28,17 @@ export class UserAccount {
 
   @Column({ type: 'text', name: 'employeeprofile', nullable: true })
   employeeProfile?: string;
+
+  // Subscription / expiry
+  @Column({ type: 'varchar', name: 'accounttype', length: 30, nullable: true })
+  accountType?: string;
+
+  @Column({ type: 'varchar', name: 'subscriptionplan', length: 30, nullable: true })
+  subscriptionPlan?: string;
+
+  @Column({ type: 'date', name: 'subscriptionexpiry', nullable: true })
+  subscriptionExpiry?: string;
+
+  @Column({ type: 'datetime', name: 'registeredat', nullable: true })
+  registeredAt?: string;
 }

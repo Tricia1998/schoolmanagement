@@ -89,8 +89,8 @@ export default function Dashboard({
     ? Math.round((presentOrLateCount / totalAttendanceDays) * 1000) / 10
     : 100;
 
-  // Absent student count for today (or latest recorded date, which is May 28 in our mock data)
-  const TargetDate = '2026-05-28';
+  // Absent student count for today
+  const TargetDate = new Date().toISOString().slice(0, 10);
   const absentRecordsToday = attendance.filter(r => r.date === TargetDate && r.status === 'Absent');
   const absentStudentsToday = absentRecordsToday.map(r => {
     const std = students.find(s => s.id === r.studentId);
@@ -160,63 +160,63 @@ export default function Dashboard({
       {/* Analytics KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5" id="stats-kpi-grid">
         
-        {/* KPI 1 */}
-        <div className="bg-white p-5 rounded-2xl shadow-xs border border-gray-150 flex items-start justify-between">
+        {/* KPI 1 — Total Enrolled */}
+        <div className="bg-gradient-to-br from-blue-600 to-blue-700 p-5 rounded-2xl border-2 border-blue-800 shadow-[4px_4px_0px_#1e3a5f] flex items-start justify-between">
           <div className="space-y-2">
-            <span className="text-sm font-medium text-gray-400 block">Total Enrolled</span>
-            <span className="text-3xl font-bold text-gray-900 tracking-tight" id="kpi-total-students">{totalStudents}</span>
-            <div className="flex items-center text-xs text-emerald-600 font-medium">
+            <span className="text-sm font-black text-blue-200 block uppercase tracking-widest">Total Enrolled</span>
+            <span className="text-3xl font-black text-white tracking-tight">{totalStudents}</span>
+            <div className="flex items-center text-xs text-blue-200 font-black">
               <TrendingUp className="w-3.5 h-3.5 mr-1" />
               <span>Full Capacity</span>
             </div>
           </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
+          <div className="p-3 bg-white/20 text-white rounded-xl border border-white/30">
             <Users className="w-6 h-6" />
           </div>
         </div>
 
-        {/* KPI 2 */}
-        <div className="bg-white p-5 rounded-2xl shadow-xs border border-gray-150 flex items-start justify-between">
+        {/* KPI 2 — Class Average */}
+        <div className="bg-gradient-to-br from-indigo-600 to-purple-700 p-5 rounded-2xl border-2 border-indigo-800 shadow-[4px_4px_0px_#312e81] flex items-start justify-between">
           <div className="space-y-2">
-            <span className="text-sm font-medium text-gray-400 block">Class Average</span>
+            <span className="text-sm font-black text-indigo-200 block uppercase tracking-widest">Class Average</span>
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-bold text-gray-900 tracking-tight" id="kpi-class-average">{overallClassAveragePercent}%</span>
-              <span className="text-lg font-semibold text-indigo-600">({overallLetter})</span>
+              <span className="text-3xl font-black text-white tracking-tight">{overallClassAveragePercent}%</span>
+              <span className="text-lg font-black text-indigo-300">({overallLetter})</span>
             </div>
-            <div className="text-xs text-indigo-600 font-medium h-4">
+            <div className="text-xs text-indigo-200 font-black">
               {overallClassAveragePercent >= 80 ? '🌟 Meeting Target Goals' : '📝 Attention Needed'}
             </div>
           </div>
-          <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+          <div className="p-3 bg-white/20 text-white rounded-xl border border-white/30">
             <GraduationCap className="w-6 h-6" />
           </div>
         </div>
 
-        {/* KPI 3 */}
-        <div className="bg-white p-5 rounded-2xl shadow-xs border border-gray-150 flex items-start justify-between">
+        {/* KPI 3 — Attendance */}
+        <div className="bg-gradient-to-br from-emerald-500 to-teal-600 p-5 rounded-2xl border-2 border-emerald-700 shadow-[4px_4px_0px_#064e3b] flex items-start justify-between">
           <div className="space-y-2">
-            <span className="text-sm font-medium text-gray-400 block">Weekly Attendance</span>
-            <span className="text-3xl font-bold text-gray-900 tracking-tight" id="kpi-attendance-rate">{overallAttendanceRate}%</span>
-            <div className="flex items-center text-xs text-emerald-600 font-medium">
-              <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full mr-1.5 animate-pulse"></span>
+            <span className="text-sm font-black text-emerald-100 block uppercase tracking-widest">Weekly Attendance</span>
+            <span className="text-3xl font-black text-white tracking-tight">{overallAttendanceRate}%</span>
+            <div className="flex items-center text-xs text-emerald-100 font-black">
+              <span className="w-1.5 h-1.5 bg-white rounded-full mr-1.5 animate-pulse"></span>
               <span>Daily High</span>
             </div>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-white/20 text-white rounded-xl border border-white/30">
             <CalendarCheck className="w-6 h-6" />
           </div>
         </div>
 
-        {/* KPI 4 */}
-        <div className="bg-white p-5 rounded-2xl shadow-xs border border-gray-150 flex items-start justify-between">
+        {/* KPI 4 — Parent Mail */}
+        <div className="bg-gradient-to-br from-purple-600 to-fuchsia-700 p-5 rounded-2xl border-2 border-purple-800 shadow-[4px_4px_0px_#4a044e] flex items-start justify-between">
           <div className="space-y-2">
-            <span className="text-sm font-medium text-gray-400 block">Logged Parents Mail</span>
-            <span className="text-3xl font-bold text-gray-900 tracking-tight" id="kpi-communication-logs">{communications.length}</span>
-            <div className="text-xs text-gray-500">
-              Generated by AI drafts
+            <span className="text-sm font-black text-purple-200 block uppercase tracking-widest">Parent Mail</span>
+            <span className="text-3xl font-black text-white tracking-tight">{communications.length}</span>
+            <div className="text-xs text-purple-200 font-black">
+              AI-generated drafts
             </div>
           </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
+          <div className="p-3 bg-white/20 text-white rounded-xl border border-white/30">
             <MessageSquare className="w-6 h-6" />
           </div>
         </div>
@@ -227,15 +227,15 @@ export default function Dashboard({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" id="charts-and-lists-grid">
         
         {/* Chart 1: Academic Scores per Subject */}
-        <div className="bg-white p-6 rounded-2xl border border-gray-150 lg:col-span-2 space-y-4 shadow-xs">
+        <div className="bg-gradient-to-br from-slate-900 to-indigo-950 p-6 rounded-2xl border-2 border-slate-800 lg:col-span-2 space-y-4 shadow-[4px_4px_0px_#1e1b4b]">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-bold text-gray-900">Subject Performance Index</h3>
-              <p className="text-xs text-gray-500">Weighted average percentage scores of all students combined</p>
+              <h3 className="text-lg font-black text-white">Subject Performance Index</h3>
+              <p className="text-xs text-slate-400">Weighted average percentage scores of all students</p>
             </div>
             <button 
               onClick={() => onNavigate('grades')}
-              className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors hover:underline"
+              className="text-xs font-black text-indigo-300 hover:text-white flex items-center gap-1 transition-colors bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg"
             >
               Open Gradebook
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -245,29 +245,28 @@ export default function Dashboard({
           {/* SVG Custom Responsive Bar Chart */}
           <div className="relative pt-2" id="subject-performance-bars">
             <div className="space-y-4">
-              {subjectMetrics.map((item, index) => (
+              {subjectMetrics.map((item) => (
                 <div key={item.subject} className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-medium">
-                    <span className="text-gray-700">{item.subject}</span>
-                    <span className="text-gray-950 font-semibold">{item.percent}%</span>
+                  <div className="flex justify-between text-xs font-black">
+                    <span className="text-slate-300">{item.subject}</span>
+                    <span className="text-white">{item.percent}%</span>
                   </div>
-                  <div className="relative w-full h-8 bg-gray-50 border border-gray-100 rounded-lg overflow-hidden flex items-center px-2">
-                    {/* Animated color based on performance percent */}
+                  <div className="relative w-full h-8 bg-white/10 border border-white/20 rounded-lg overflow-hidden flex items-center px-2">
                     <div 
                       className={`absolute left-0 top-0 bottom-0 transition-all duration-1000 ease-out rounded-r-md ${
-                        item.percent >= 90 ? 'bg-indigo-500/10 border-r-3 border-indigo-500' :
-                        item.percent >= 80 ? 'bg-emerald-500/10 border-r-3 border-emerald-500' :
-                        item.percent >= 70 ? 'bg-blue-500/10 border-r-3 border-blue-500' :
-                        'bg-amber-500/10 border-r-3 border-amber-500'
+                        item.percent >= 90 ? 'bg-indigo-400/40 border-r-2 border-indigo-400' :
+                        item.percent >= 80 ? 'bg-emerald-400/40 border-r-2 border-emerald-400' :
+                        item.percent >= 70 ? 'bg-blue-400/40 border-r-2 border-blue-400' :
+                        'bg-amber-400/40 border-r-2 border-amber-400'
                       }`}
                       style={{ width: `${item.percent}%` }}
                     />
-                    
-                    {/* Progress indicator badge */}
                     <div className="z-10 flex items-center justify-between w-full">
-                      <span className="text-[10px] font-mono font-semibold" style={{
-                        color: item.percent >= 90 ? '#4f46e5' : item.percent >= 80 ? '#10b981' : item.percent >= 70 ? '#3b82f6' : '#d97706'
-                      }}>
+                      <span className={`text-[10px] font-black font-mono ${
+                        item.percent >= 90 ? 'text-indigo-300' :
+                        item.percent >= 80 ? 'text-emerald-300' :
+                        item.percent >= 70 ? 'text-blue-300' : 'text-amber-300'
+                      }`}>
                         {item.percent >= 90 ? 'EXCELLENT' : item.percent >= 80 ? 'GOOD' : item.percent >= 70 ? 'AVERAGE' : 'REVIEW'}
                       </span>
                     </div>
@@ -279,16 +278,16 @@ export default function Dashboard({
         </div>
 
         {/* Chart 2: Attendance Distribution */}
-        <div className="bg-white p-6 rounded-2xl border border-gray-150 flex flex-col justify-between shadow-xs">
+        <div className="bg-gradient-to-br from-emerald-900 to-teal-900 p-6 rounded-2xl border-2 border-emerald-700 flex flex-col justify-between shadow-[4px_4px_0px_#064e3b]">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold text-gray-900">Attendance Ratio</h3>
-                <p className="text-xs text-gray-500">Distribution of historical statuses</p>
+                <h3 className="text-lg font-black text-white">Attendance Ratio</h3>
+                <p className="text-xs text-emerald-400">Distribution of historical statuses</p>
               </div>
               <button 
                 onClick={() => onNavigate('attendance')}
-                className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors hover:underline"
+                className="text-xs font-black text-emerald-300 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition-colors"
               >
                 Track Now
               </button>
@@ -335,19 +334,19 @@ export default function Dashboard({
 
               {/* Centered overall statistics */}
               <div className="absolute flex flex-col items-center justify-center">
-                <span className="text-2xl font-bold text-gray-800">{overallAttendanceRate}%</span>
-                <span className="text-[10px] font-mono tracking-wider text-gray-400 font-semibold">ATTENDANCE</span>
+                <span className="text-2xl font-black text-white">{overallAttendanceRate}%</span>
+                <span className="text-[10px] font-black tracking-wider text-emerald-300 uppercase">Attendance</span>
               </div>
             </div>
 
             {/* Legend checklist */}
             <div className="grid grid-cols-2 gap-2 text-xs pt-1">
               {attendanceBreakdown.map((item) => (
-                <div key={item.name} className="flex items-center gap-2 p-1 border border-gray-100 rounded-md">
+                <div key={item.name} className="flex items-center gap-2 p-1 border border-white/10 rounded-md bg-white/5">
                   <span className={`w-2.5 h-2.5 rounded-full ${item.color}`} />
                   <div className="flex flex-col">
-                    <span className="text-gray-500 font-medium text-[10px]">{item.name}</span>
-                    <span className="font-bold text-gray-800">{item.count} <span className="text-[9px] font-normal text-gray-400">({Math.round((item.count/totalStatusCount)*100)}%)</span></span>
+                    <span className="text-emerald-300 font-black text-[10px]">{item.name}</span>
+                    <span className="font-black text-white">{item.count} <span className="text-[9px] font-normal text-emerald-400">({Math.round((item.count/totalStatusCount)*100)}%)</span></span>
                   </div>
                 </div>
               ))}
@@ -361,18 +360,18 @@ export default function Dashboard({
        <div className="grid grid-cols-1 md:grid-cols-2 gap-6" id="alerts-and-history-grid">
          
          {/* Morning Absence Alert Desk */}
-         <div className="bg-white p-6 rounded-2xl border border-gray-150 space-y-4 shadow-xs">
-           <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+         <div className="bg-gradient-to-br from-rose-50 to-red-50 p-6 rounded-2xl border-2 border-rose-300 shadow-[4px_4px_0px_#fca5a5] space-y-4">
+           <div className="flex items-center justify-between border-b border-rose-200 pb-3">
              <div className="flex items-center gap-2">
-               <div className="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
+               <div className="w-8 h-8 rounded-lg bg-red-600 text-white flex items-center justify-center">
                  <AlertTriangle className="w-5 h-5" />
                </div>
                <div>
-                 <h3 className="text-md font-bold text-gray-900">Today's Absence Alerts</h3>
-                 <p className="text-xs text-gray-400">Class records absent for target date: {TargetDate}</p>
+                 <h3 className="text-md font-black text-rose-900">Today's Absence Alerts</h3>
+                 <p className="text-xs text-rose-500">Target date: {TargetDate}</p>
                </div>
              </div>
-             <span className="bg-red-50 text-red-600 font-bold px-2 py-0.5 rounded-full text-xs font-mono">
+             <span className="bg-red-600 text-white font-black px-2.5 py-1 rounded-full text-xs">
                {absentStudentsToday.length} Alert{absentStudentsToday.length !== 1 ? 's' : ''}
              </span>
            </div>
@@ -402,22 +401,22 @@ export default function Dashboard({
          </div>
  
          {/* Recent Communication Logs Feed */}
-         <div className="bg-white p-6 rounded-2xl border border-gray-150 space-y-4 shadow-xs">
-           <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+         <div className="bg-gradient-to-br from-purple-50 to-fuchsia-50 p-6 rounded-2xl border-2 border-purple-300 shadow-[4px_4px_0px_#d8b4fe] space-y-4">
+           <div className="flex items-center justify-between border-b border-purple-200 pb-3">
              <div className="flex items-center gap-2">
-               <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
+               <div className="w-8 h-8 rounded-lg bg-purple-600 text-white flex items-center justify-center">
                  <MessageSquare className="w-5 h-5" />
                </div>
                <div>
-                 <h3 className="text-md font-bold text-gray-900">Recent Communication Feed</h3>
-                 <p className="text-xs text-gray-400">Past parent notifications delivered</p>
+                 <h3 className="text-md font-black text-purple-900">Recent Communication Feed</h3>
+                 <p className="text-xs text-purple-500">Past parent notifications delivered</p>
                </div>
              </div>
              <button 
                onClick={() => onNavigate('communications')}
-               className="text-xs text-indigo-600 font-semibold hover:underline"
+               className="text-xs text-white bg-purple-600 hover:bg-purple-700 font-black px-3 py-1 rounded-lg transition-colors"
              >
-               Compose letter
+               Compose
              </button>
            </div>
  
