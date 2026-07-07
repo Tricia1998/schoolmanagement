@@ -1,10 +1,73 @@
 import React, { useState } from 'react';
-import { Student, Assignment, Grade, AttendanceRecord, CommunicationLog } from '../types';
+import { Student, Assignment, Grade, AttendanceRecord, CommunicationLog, PaymentRequest } from '../types';
 import {
   GraduationCap, Calendar, MessageSquare, Send, Clock,
   TrendingUp, BookOpen, User, AlertTriangle, Award,
-  Bell, FileText, Pin, CheckCircle, XCircle, Home, Bus, Receipt,
+  Bell, FileText, Pin, CheckCircle, XCircle, Home, Bus, Receipt, Upload,
 } from 'lucide-react';
+
+// ── Lazy receipt viewer ────────────────────────────────────────────────────
+function ParentReceiptViewer({ paymentId, fileName, mimeType }: { paymentId: string; fileName?: string; mimeType?: string }) {
+  const [dataUrl, setDataUrl] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const [expanded, setExpanded] = React.useState(false);
+  const [err, setErr] = React.useState('');
+
+  const load = async () => {
+    if (dataUrl) { setExpanded(true); return; }
+    setLoading(true); setErr('');
+    try {
+      const res = await fetch(`/api/payment-requests/${paymentId}/receipt`);
+      const json = await res.json();
+      if (json.receiptDataUrl) { setDataUrl(json.receiptDataUrl); setExpanded(true); }
+      else setErr('Receipt not available.');
+    } catch { setErr('Could not load receipt.'); }
+    finally { setLoading(false); }
+  };
+
+  const isImage = mimeType?.startsWith('image/') || fileName?.match(/\.(png|jpe?g|gif|bmp)$/i);
+  const isPdf   = mimeType === 'application/pdf' || fileName?.match(/\.pdf$/i);
+
+  return (
+    <div className="mt-2">
+      {!expanded ? (
+        <button onClick={load} disabled={loading}
+          className="flex items-center gap-1.5 text-[10px] font-black text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1.5 rounded-lg transition-all disabled:opacity-50">
+          {loading
+            ? <><div className="w-3 h-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" /> Loading…</>
+            : <>📎 View Receipt</>}
+        </button>
+      ) : (
+        <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[9px] font-black text-indigo-800 uppercase tracking-widest">Proof of Payment</p>
+            <button onClick={() => setExpanded(false)} className="text-[9px] text-indigo-500 underline">Hide</button>
+          </div>
+          {dataUrl && isImage && <img src={dataUrl} alt={fileName ?? 'Receipt'} className="max-w-full rounded-lg border border-indigo-300" />}
+          {dataUrl && isPdf && (
+            <div className="flex gap-2 flex-wrap">
+              <button onClick={() => {
+                const b64   = dataUrl.split(',')[1];
+                const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+                const blob  = new Blob([bytes], { type: 'application/pdf' });
+                const url   = URL.createObjectURL(blob);
+                window.open(url, '_blank');
+                setTimeout(() => URL.revokeObjectURL(url), 30000);
+              }} className="text-indigo-700 underline text-xs font-black">
+                Open PDF — {fileName}
+              </button>
+              <a href={dataUrl} download={fileName ?? 'receipt.pdf'} className="text-emerald-700 underline text-xs font-black">
+                ↓ Download
+              </a>
+            </div>
+          )}
+          {dataUrl && !isImage && !isPdf && <a href={dataUrl} download={fileName ?? 'receipt'} className="text-indigo-700 underline text-xs font-black">Download — {fileName}</a>}
+        </div>
+      )}
+      {err && <p className="text-[9px] text-red-600 font-black">{err}</p>}
+    </div>
+  );
+}
 
 interface ParentPortalProps {
   parentAccount: { id: string; name: string; email: string; role?: string; linkedStudentId?: string; };
@@ -13,12 +76,14 @@ interface ParentPortalProps {
   grades: Grade[];
   attendance: AttendanceRecord[];
   communications: CommunicationLog[];
+  paymentRequests?: PaymentRequest[];
   examResults?: any[];
   notices?: any[];
   hostelAllocations?: any[];
   transportRoutes?: any[];
   onAddResponseLog: (log: CommunicationLog) => void;
   onUpdateStudent?: (s: Student) => void;
+  onSubmitPaymentRequest?: (studentId: string, amount: number, receiptFileName: string | undefined, receiptDataUrl: string | undefined, receiptMimeType: string | undefined, note: string, submittedBy: string, submittedByName: string) => void;
   onPrint?: (type: 'results' | 'invoice', studentId: string) => void;
 }
 
@@ -29,14 +94,21 @@ const getLetterGrade = (pct: number) => {
 
 export default function ParentPortal({
   parentAccount, students, assignments, grades, attendance,
-  communications, examResults = [], notices = [],
+  communications, paymentRequests = [], examResults = [], notices = [],
   hostelAllocations = [], transportRoutes = [],
-  onAddResponseLog, onUpdateStudent, onPrint,
+  onAddResponseLog, onUpdateStudent, onSubmitPaymentRequest, onPrint,
 }: ParentPortalProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'exams' | 'notices' | 'messages'>('overview');
   const [parentReply, setParentReply] = useState('');
   const [replyCategory, setReplyCategory] = useState<'performance'|'attendance'|'behavior'|'announcement'>('performance');
   const [isSending, setIsSending] = useState(false);
+  const [requestAmount, setRequestAmount] = useState<string>('0');
+  const [requestNote, setRequestNote] = useState('');
+  const [receiptFileName, setReceiptFileName] = useState<string | null>(null);
+  const [receiptDataUrl, setReceiptDataUrl] = useState<string | null>(null);
+  const [receiptMimeType, setReceiptMimeType] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string>('');
+  const [submitSuccess, setSubmitSuccess] = useState<string>('');
 
   const student = students.find(s => s.id === parentAccount.linkedStudentId);
 
@@ -72,6 +144,8 @@ export default function ParentPortal({
     n.targetAudience === 'All' || n.targetAudience === 'Students' || n.targetAudience === 'Parents'
   ).sort((a: any, b: any) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.date?.localeCompare(a.date || '') || 0);
 
+  const studentPaymentRequests = paymentRequests?.filter(req => req.studentId === student.id) || [];
+
   const studentHostel = hostelAllocations.find(
     (h: any) => h.studentId === student.id && h.status === 'Active'
   );
@@ -98,6 +172,95 @@ export default function ParentPortal({
       setIsSending(false);
       alert('Your note has been securely posted.');
     }, 450);
+  };
+
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError('File must be 5MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setReceiptFileName(file.name);
+      setReceiptDataUrl(reader.result as string);
+      setReceiptMimeType(file.type || null);
+      setUploadError('');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmitPayment = () => {
+    const amount = Number(requestAmount);
+    if (isNaN(amount) || amount <= 0) {
+      setUploadError('Enter a valid payment amount.');
+      return;
+    }
+    if (!receiptDataUrl) {
+      setUploadError('Please upload a payment receipt.');
+      return;
+    }
+    if (!onSubmitPaymentRequest) {
+      setUploadError('Payment upload is unavailable.');
+      return;
+    }
+    onSubmitPaymentRequest(
+      student.id,
+      amount,
+      receiptFileName ?? undefined,
+      receiptDataUrl,
+      receiptMimeType ?? undefined,
+      requestNote.trim(),
+      parentAccount.id,
+      parentAccount.name
+    );
+    setRequestAmount('0');
+    setRequestNote('');
+    setReceiptFileName(null);
+    setReceiptDataUrl(null);
+    setReceiptMimeType(null);
+    setUploadError('');
+    setSubmitSuccess('Payment request submitted successfully and awaiting accountant approval.');
+    setTimeout(() => setSubmitSuccess(''), 5000);
+  };
+
+  const isReceiptImage = (mimeType?: string | null, fileName?: string | null) => {
+    return Boolean(
+      mimeType?.startsWith('image/') ||
+      fileName?.match(/\.(png|jpe?g|gif|bmp)$/i)
+    );
+  };
+
+  const renderProofPreview = (dataUrl?: string | null, fileName?: string | null, mimeType?: string | null) => {
+    if (!dataUrl) return null;
+    if (isReceiptImage(mimeType, fileName)) {
+      return (
+        <img
+          src={dataUrl}
+          alt={fileName ?? 'Uploaded receipt'}
+          className="max-w-full h-auto rounded-lg border border-indigo-300 shadow-sm"
+        />
+      );
+    }
+    if (mimeType === 'application/pdf' || fileName?.match(/\.pdf$/i)) {
+      return (
+        <div className="rounded-3xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
+          <p className="font-black uppercase tracking-widest text-[10px] mb-2">Proof of Payment</p>
+          <a href={dataUrl} target="_blank" rel="noreferrer" className="inline-block text-indigo-700 underline">
+            Open PDF receipt{fileName ? `: ${fileName}` : ''}
+          </a>
+        </div>
+      );
+    }
+    return (
+      <div className="rounded-3xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
+        <p className="font-black uppercase tracking-widest text-[10px] mb-2">Proof of Payment</p>
+        <a href={dataUrl} download={fileName ?? 'receipt'} className="inline-block text-indigo-700 underline">
+          Download receipt document{fileName ? `: ${fileName}` : ''}
+        </a>
+      </div>
+    );
   };
 
   const TABS = [
@@ -257,6 +420,87 @@ export default function ParentPortal({
                 </span>
               </div>
               {onPrint && <button onClick={() => onPrint('invoice', student.id)} className="w-full py-2 bg-emerald-600 text-white text-[10px] font-black uppercase rounded-xl border-2 border-slate-900 shadow-[2px_2px_0px_#000] hover:-translate-y-0.5 transition-all">Print Invoice</button>}
+            </div>
+
+            {/* Payment Upload */}
+            <div className="bg-white p-5 border-2 border-slate-200 rounded-2xl space-y-4">
+              <div className="flex items-center gap-2">
+                <Upload className="w-4 h-4 text-slate-900" />
+                <h3 className="text-sm font-black text-slate-900">Upload Payment Receipt</h3>
+              </div>
+              <div className="space-y-2 text-xs text-slate-600">
+                <p>Upload proof of payment and submit a request for the accountant to approve.</p>
+                <p className="text-rose-600">Only parents or linked students may submit payment receipts here.</p>
+              </div>
+              <div className="space-y-3">
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Amount Paid</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={requestAmount}
+                  onChange={(e) => setRequestAmount(e.target.value)}
+                  className="w-full p-3 rounded-2xl border border-slate-200 bg-slate-50 text-sm font-black"
+                />
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Upload Receipt</label>
+                <input
+                  type="file"
+                  accept="*/*"
+                  onChange={handleReceiptUpload}
+                  className="w-full text-xs text-slate-600"
+                />
+                {receiptFileName && (
+                  <div className="text-[10px] text-slate-500">Selected: {receiptFileName}</div>
+                )}
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Note</label>
+                <textarea
+                  value={requestNote}
+                  onChange={(e) => setRequestNote(e.target.value)}
+                  rows={3}
+                  placeholder="Optional payment details"
+                  className="w-full p-3 rounded-2xl border border-slate-200 bg-slate-50 text-sm font-medium leading-tight"
+                />
+                {uploadError && <div className="text-rose-600 text-[11px] font-black">{uploadError}</div>}
+                {submitSuccess && (
+                  <div className="text-emerald-700 text-[11px] font-black bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-center gap-1.5">
+                    <span className="w-2 h-2 bg-emerald-500 rounded-full shrink-0" />
+                    {submitSuccess}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSubmitPayment}
+                  className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase rounded-2xl border-2 border-slate-900 shadow-[2px_2px_0px_#000] transition-all"
+                >Submit Payment Request</button>
+              </div>
+            </div>
+
+            {/* Payment Requests History */}
+            <div className="bg-white p-5 border-2 border-slate-200 rounded-2xl space-y-3">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-slate-900" />
+                <h3 className="text-sm font-black text-slate-900">Payment Requests</h3>
+              </div>
+              {studentPaymentRequests.length === 0 ? (
+                <p className="text-[10px] text-slate-500">No payment requests submitted yet.</p>
+              ) : (
+                <div className="space-y-2 text-[10px] text-slate-700">
+                  {studentPaymentRequests.map(req => (
+                    <div key={req.id} className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                      <div className="flex justify-between items-start gap-3">
+                        <div>
+                          <p className="font-black text-slate-900">${req.amount.toLocaleString()}</p>
+                          <p className="text-slate-500">Submitted {new Date(req.submittedAt).toLocaleDateString()}</p>
+                        </div>
+                        <span className={`px-2 py-1 text-[9px] font-black uppercase rounded-full ${req.status === 'Approved' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : req.status === 'Declined' ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-amber-100 text-amber-800 border border-amber-200'}`}>
+                          {req.status}
+                        </span>
+                      </div>
+                      {req.note && <p className="text-[10px] text-slate-500 mt-2">{req.note}</p>}
+                      {req.receiptFileName && <ParentReceiptViewer paymentId={req.id} fileName={req.receiptFileName} mimeType={req.receiptMimeType ?? undefined} />}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             {/* Hostel / Boarding */}
             {studentHostel ? (

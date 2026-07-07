@@ -15,28 +15,15 @@ export interface Tutorial {
   videoUrl: string; description: string; class: string; thumbnail: string;
 }
 
-const SEED_SESSIONS: LiveSession[] = [
-  { id: 'ls001', title: 'Mastering Quadratic Equations', subject: 'Mathematics', instructor: 'Dr. Kamau', scheduledDate: '2026-05-30', scheduledTime: '14:00', duration: 60, status: 'Upcoming', meetingLink: 'https://meet.google.com/abc-defg-hij', description: 'Learn advanced techniques for solving quadratic equations including factorization, completing the square, and using the quadratic formula.', maxParticipants: 50, enrolledCount: 32, class: 'Form 3' },
-  { id: 'ls002', title: 'KCSE Biology Revision - Cell Structure', subject: 'Science', instructor: 'Ms. Wanjiru', scheduledDate: '2026-05-29', scheduledTime: '16:00', duration: 90, status: 'Live', meetingLink: 'https://zoom.us/j/123456789', description: 'Comprehensive revision of cell structure and function for KCSE preparation. Includes diagrams, past paper questions, and Q&A.', maxParticipants: 100, enrolledCount: 87, class: 'Form 4' },
-  { id: 'ls003', title: 'English Literature - Poetry Analysis', subject: 'English', instructor: 'Mr. Omondi', scheduledDate: '2026-05-28', scheduledTime: '10:00', duration: 75, status: 'Completed', meetingLink: 'https://meet.google.com/xyz-abcd-efg', description: 'Deep dive into analyzing poetry themes, literary devices, and exam techniques.', maxParticipants: 60, enrolledCount: 45, class: 'Form 3', recordingUrl: 'https://example.com/recording/ls003' },
-  { id: 'ls004', title: 'Kiswahili Fasihi - Riwaya', subject: 'Kiswahili', instructor: 'Ms. Akinyi', scheduledDate: '2026-06-02', scheduledTime: '11:00', duration: 60, status: 'Upcoming', meetingLink: 'https://meet.google.com/kiswahili-class', description: 'Kujadili mbinu za uchambuzi wa riwaya kwa mtihani wa KCSE. Tutazungumzia wahusika, mandhari, na ujumbe.', maxParticipants: 40, enrolledCount: 28, class: 'Form 4' },
-];
-
-const SEED_TUTORIALS: Tutorial[] = [
-  { id: 'tut001', title: 'Introduction to Calculus', subject: 'Mathematics', instructor: 'Dr. Kamau', uploadedDate: '2026-05-15', duration: 45, views: 234, videoUrl: 'https://youtube.com/watch?v=example1', description: 'Learn the basics of differentiation and integration with practical examples.', class: 'Form 4', thumbnail: '📐' },
-  { id: 'tut002', title: 'Photosynthesis Explained', subject: 'Science', instructor: 'Ms. Wanjiru', uploadedDate: '2026-05-10', duration: 30, views: 456, videoUrl: 'https://youtube.com/watch?v=example2', description: 'Complete breakdown of the photosynthesis process with animations and diagrams.', class: 'Form 2', thumbnail: '🌱' },
-  { id: 'tut003', title: 'Essay Writing Techniques', subject: 'English', instructor: 'Mr. Omondi', uploadedDate: '2026-05-20', duration: 50, views: 189, videoUrl: 'https://youtube.com/watch?v=example3', description: 'Master the art of writing compelling essays with proper structure and argumentation.', class: 'Form 3', thumbnail: '✍️' },
-  { id: 'tut004', title: 'Trigonometry Basics', subject: 'Mathematics', instructor: 'Dr. Kamau', uploadedDate: '2026-05-12', duration: 40, views: 312, videoUrl: 'https://youtube.com/watch?v=example4', description: 'Understanding sine, cosine, and tangent with real-world applications.', class: 'Form 3', thumbnail: '📊' },
-  { id: 'tut005', title: 'Electricity and Circuits', subject: 'Science', instructor: 'Dr. Njoroge', uploadedDate: '2026-05-18', duration: 55, views: 278, videoUrl: 'https://youtube.com/watch?v=example5', description: 'Learn about current, voltage, resistance, and how to solve circuit problems.', class: 'Form 3', thumbnail: '⚡' },
-];
+// No seeded live sessions or tutorial recordings — content is provided through the application workflow.
 
 const SUBJECTS = ['All', 'Mathematics', 'Science', 'English', 'Kiswahili', 'History', 'Geography'];
 
 interface Props { currentUserRole: string; currentUserName: string; }
 
 export default function LiveTutorialModule({ currentUserRole, currentUserName }: Props) {
-  const [sessions, setSessions] = useState<LiveSession[]>(SEED_SESSIONS);
-  const [tutorials] = useState<Tutorial[]>(SEED_TUTORIALS);
+  const [sessions, setSessions] = useState<LiveSession[]>([]);
+  const [tutorials, setTutorials] = useState<Tutorial[]>([]);
   const [activeView, setActiveView] = useState<'live' | 'recordings'>('live');
   const [subjectFilter, setSubjectFilter] = useState('All');
   const [isScheduling, setIsScheduling] = useState(false);

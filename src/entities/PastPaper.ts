@@ -1,9 +1,13 @@
-import { Entity, PrimaryColumn, Column } from 'typeorm';
+import { Entity, PrimaryColumn, Column, Index } from 'typeorm';
 
 @Entity('past_papers')
+@Index(['schoolId'])
 export class PastPaper {
   @PrimaryColumn({ type: 'varchar', length: 255 })
   id!: string;
+
+  @Column({ type: 'varchar', name: 'schoolid', length: 100, default: 'default' })
+  schoolId!: string;
 
   @Column({ type: 'varchar', length: 500 })
   title!: string;
@@ -20,15 +24,12 @@ export class PastPaper {
   @Column({ type: 'varchar', length: 50, nullable: true })
   term?: string;
 
-  /** Class / grade level e.g. "Form 4" */
   @Column({ type: 'varchar', length: 100, nullable: true })
   gradeClass?: string;
 
-  /** base64 file data — can be very large */
   @Column({ type: 'longtext', nullable: true })
   fileUrl?: string;
 
-  /** File size in MB */
   @Column({ type: 'float', default: 0 })
   fileSize!: number;
 

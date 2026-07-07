@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Check, Search } from 'lucide-react';
-import { UserAccount, StaffAttendanceRecord, StaffAttendanceStatus } from '../types';
+import React, { useState, useEffect } from 'react';
+import { Check, Search, CheckCircle, XCircle, Calendar, FileText } from 'lucide-react';
+import { UserAccount, StaffAttendanceRecord, StaffAttendanceStatus, LeaveRequest } from '../types';
 
 interface Props {
   accounts: UserAccount[];
@@ -8,6 +8,7 @@ interface Props {
   setStaffAttendance: React.Dispatch<React.SetStateAction<StaffAttendanceRecord[]>>;
   saveStaffAttendance: (record: StaffAttendanceRecord) => Promise<void>;
   currentUserRole: string;
+  onLeaveDecision?: (employeeId: string, leaveId: string, decision: 'Approved' | 'Declined') => void;
 }
 
 const statusBadge = (s: StaffAttendanceStatus) =>
@@ -21,6 +22,8 @@ export default function StaffAttendanceRegister({
   staffAttendance,
   setStaffAttendance,
   saveStaffAttendance,
+  currentUserRole,
+  onLeaveDecision,
 }: Props) {
   const today = new Date().toISOString().slice(0, 10);
 
@@ -28,11 +31,29 @@ export default function StaffAttendanceRegister({
     a => a.role === 'Teacher' || a.role === 'Administrator' || a.role === 'Accountant' || a.role === 'Librarian'
   );
 
+  // Check if a date falls within any approved leave period for a staff member
+  const isStaffOnApprovedLeave = (staffId: string, date: string): boolean => {
+    const staff = accounts.find(a => a.id === staffId);
+    if (!staff?.employeeProfile?.leaveRequests) return false;
+    
+    const checkDate = new Date(date).getTime();
+    return staff.employeeProfile.leaveRequests.some(leave => {
+      if (leave.status !== 'Approved') return false;
+      const startDate = new Date(leave.startDate).getTime();
+      const endDate = new Date(leave.endDate).getTime();
+      return checkDate >= startDate && checkDate <= endDate;
+    });
+  };
+
   const buildDrafts = (date: string) => {
     const init: Record<string, { status: StaffAttendanceStatus; notes: string }> = {};
     staffList.forEach(s => {
       const existing = staffAttendance.find(r => r.employeeId === s.id && r.date === date);
-      init[s.id] = { status: existing?.status ?? 'Present', notes: existing?.notes ?? '' };
+      const hasApprovedLeave = isStaffOnApprovedLeave(s.id, date);
+      init[s.id] = {
+        status: hasApprovedLeave ? 'On Leave' : (existing?.status ?? 'Present'),
+        notes: existing?.notes ?? '',
+      };
     });
     return init;
   };
@@ -42,12 +63,17 @@ export default function StaffAttendanceRegister({
   const [attSaving, setAttSaving]       = useState(false);
   const [attSaved, setAttSaved]         = useState(false);
   const [histFilter, setHistFilter]     = useState('');
+  const [activeTab, setActiveTab]       = useState<'attendance' | 'leave-requests'>('attendance');
 
   const handleDateChange = (d: string) => {
     setAttDraftDate(d);
     setAttDrafts(buildDrafts(d));
     setAttSaved(false);
   };
+
+  useEffect(() => {
+    setAttDrafts(buildDrafts(attDraftDate));
+  }, [staffAttendance, accounts, attDraftDate]);
 
   const handleSaveAttendance = async () => {
     setAttSaving(true);
@@ -88,21 +114,52 @@ export default function StaffAttendanceRegister({
   return (
     <div className="space-y-6" id="staff-attendance-register">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-black tracking-tight text-slate-900">Staff Attendance Register</h2>
-          <p className="text-slate-500 mt-1">Record and track daily staff attendance, leave, and remote work.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Date</label>
-          <input
-            type="date"
-            value={attDraftDate}
-            onChange={e => handleDateChange(e.target.value)}
-            className="border-2 border-slate-900 rounded-xl px-3 py-2 text-sm font-bold bg-white shadow-[2px_2px_0px_#0f172a]"
-          />
-        </div>
+      <div>
+        <h2 className="text-3xl font-black tracking-tight text-slate-900">Staff Management</h2>
+        <p className="text-slate-500 mt-1">Manage attendance records, leave requests, and staff schedules.</p>
       </div>
+
+      {/* Tab Navigation */}
+      <div className="flex gap-2 border-b-2 border-slate-200">
+        <button
+          onClick={() => setActiveTab('attendance')}
+          className={`flex items-center gap-2 px-5 py-3.5 font-black text-sm uppercase tracking-widest border-b-4 transition-all ${
+            activeTab === 'attendance'
+              ? 'border-indigo-600 text-indigo-600 bg-indigo-50/30'
+              : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Calendar className="w-4 h-4" />
+          Mark Attendance
+        </button>
+        {(currentUserRole === 'Super Admin' || currentUserRole === 'Administrator') && (
+          <button
+            onClick={() => setActiveTab('leave-requests')}
+            className={`flex items-center gap-2 px-5 py-3.5 font-black text-sm uppercase tracking-widest border-b-4 transition-all ${
+              activeTab === 'leave-requests'
+                ? 'border-indigo-600 text-indigo-600 bg-indigo-50/30'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            Leave Requests
+          </button>
+        )}
+      </div>
+
+      {/* ATTENDANCE TAB */}
+      {activeTab === 'attendance' && (
+        <div className="space-y-6">
+          {/* Date Selector */}
+          <div className="flex items-center gap-3">
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Select Date</label>
+            <input
+              type="date"
+              value={attDraftDate}
+              onChange={e => handleDateChange(e.target.value)}
+              className="border-2 border-slate-900 rounded-xl px-3 py-2 text-sm font-bold bg-white shadow-[2px_2px_0px_#0f172a]"
+            />
+          </div>
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -152,6 +209,7 @@ export default function StaffAttendanceRegister({
           <div className="divide-y divide-slate-100">
             {staffList.map(staff => {
               const draft = attDrafts[staff.id] ?? { status: 'Present' as StaffAttendanceStatus, notes: '' };
+              const hasApprovedLeave = isStaffOnApprovedLeave(staff.id, attDraftDate);
               return (
                 <div key={staff.id} className="flex flex-col sm:flex-row sm:items-center gap-3 px-6 py-4 hover:bg-slate-50/60 transition-colors">
                   {/* Avatar + name */}
@@ -164,17 +222,23 @@ export default function StaffAttendanceRegister({
                       <p className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">
                         {staff.role}{staff.employeeProfile?.department ? ` · ${staff.employeeProfile.department}` : ''}
                       </p>
+                      {hasApprovedLeave && (
+                        <p className="text-[10px] text-amber-600 font-black mt-1">✓ On Approved Leave</p>
+                      )}
                     </div>
                   </div>
                   {/* Status select */}
                   <select
                     value={draft.status}
                     onChange={e => setAttDrafts(prev => ({ ...prev, [staff.id]: { ...prev[staff.id], status: e.target.value as StaffAttendanceStatus } }))}
-                    className={`text-xs font-black border-2 rounded-xl px-3 py-2 bg-white cursor-pointer transition-colors ${
-                      draft.status === 'Present'  ? 'border-emerald-400 text-emerald-700' :
-                      draft.status === 'Absent'   ? 'border-rose-400 text-rose-700' :
-                      draft.status === 'On Leave' ? 'border-amber-400 text-amber-700' :
-                                                    'border-indigo-400 text-indigo-700'
+                    disabled={hasApprovedLeave}
+                    className={`text-xs font-black border-2 rounded-xl px-3 py-2 bg-white transition-colors ${
+                      hasApprovedLeave
+                        ? 'border-amber-300 text-amber-700 bg-amber-50 cursor-not-allowed opacity-75'
+                        : draft.status === 'Present'  ? 'border-emerald-400 text-emerald-700 cursor-pointer' :
+                          draft.status === 'Absent'   ? 'border-rose-400 text-rose-700 cursor-pointer' :
+                          draft.status === 'On Leave' ? 'border-amber-400 text-amber-700 cursor-pointer' :
+                                                        'border-indigo-400 text-indigo-700 cursor-pointer'
                     }`}
                   >
                     <option value="Present">Present</option>
@@ -252,6 +316,136 @@ export default function StaffAttendanceRegister({
           </table>
         </div>
       </div>
+        </div>
+      )}
+
+      {/* LEAVE REQUESTS TAB */}
+      {activeTab === 'leave-requests' && (currentUserRole === 'Super Admin' || currentUserRole === 'Administrator') && (
+        <div className="bg-white border-2 border-slate-200 rounded-3xl overflow-hidden">
+          <div className="p-5 border-b border-slate-100 bg-slate-50/50">
+            <h3 className="text-base font-black tracking-tight text-slate-900">Staff Leave Requests</h3>
+            <p className="text-xs text-slate-500 mt-1">Review and approve/decline leave requests from staff members.</p>
+          </div>
+          
+          <div className="divide-y divide-slate-100">
+            {staffList.length === 0 ? (
+              <div className="p-10 text-center text-slate-400">
+                <p className="font-black">No staff accounts found.</p>
+              </div>
+            ) : (() => {
+              const allLeaveRequests: Array<{ emp: UserAccount; req: LeaveRequest }> = [];
+              staffList.forEach(staff => {
+                const leaveReqs = staff.employeeProfile?.leaveRequests || [];
+                leaveReqs.forEach(req => {
+                  allLeaveRequests.push({ emp: staff, req });
+                });
+              });
+
+              const pendingRequests = allLeaveRequests.filter(({ req }) => req.status === 'Pending');
+              const processedRequests = allLeaveRequests.filter(({ req }) => req.status !== 'Pending');
+
+              return (
+                <>
+                  {/* Pending Requests */}
+                  <div className="p-5">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">
+                      PENDING ({pendingRequests.length})
+                    </h4>
+                    {pendingRequests.length === 0 ? (
+                      <p className="text-xs text-slate-400">No pending leave requests.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {pendingRequests.map(({ emp, req }) => {
+                          const startDate = new Date(req.startDate).toLocaleDateString('en-GB');
+                          const endDate = new Date(req.endDate).toLocaleDateString('en-GB');
+                          const days = Math.ceil((new Date(req.endDate).getTime() - new Date(req.startDate).getTime()) / 86400000) + 1;
+                          
+                          return (
+                            <div key={req.id} className="bg-amber-50 border-l-4 border-amber-400 p-3.5 rounded flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-black ${emp.avatarColor}`}>
+                                    {emp.initials}
+                                  </div>
+                                  <span className="font-black text-sm text-slate-900">{emp.name}</span>
+                                </div>
+                                <p className="text-xs text-slate-600 ml-9">
+                                  <span className="font-bold">{req.type}</span> · {startDate} to {endDate} ({days} day{days !== 1 ? 's' : ''})
+                                </p>
+                                <p className="text-[10px] text-slate-500 ml-9 mt-1">{req.reason}</p>
+                              </div>
+                              <div className="flex gap-2 flex-shrink-0">
+                                <button
+                                  onClick={() => onLeaveDecision?.(emp.id, req.id, 'Approved')}
+                                  className="flex items-center gap-1 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-[10px] uppercase tracking-widest px-3 py-2 rounded-lg border border-emerald-700 transition-all"
+                                >
+                                  <CheckCircle className="w-3 h-3" />
+                                  Approve
+                                </button>
+                                <button
+                                  onClick={() => onLeaveDecision?.(emp.id, req.id, 'Declined')}
+                                  className="flex items-center gap-1 bg-rose-500 hover:bg-rose-600 text-white font-black text-[10px] uppercase tracking-widest px-3 py-2 rounded-lg border border-rose-700 transition-all"
+                                >
+                                  <XCircle className="w-3 h-3" />
+                                  Decline
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Processed Requests */}
+                  {processedRequests.length > 0 && (
+                    <div className="p-5 border-t border-slate-100">
+                      <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">
+                        PROCESSED ({processedRequests.length})
+                      </h4>
+                      <div className="space-y-2 max-h-48 overflow-y-auto">
+                        {processedRequests.map(({ emp, req }) => {
+                          const startDate = new Date(req.startDate).toLocaleDateString('en-GB');
+                          const endDate = new Date(req.endDate).toLocaleDateString('en-GB');
+                          const statusColor = req.status === 'Approved' 
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-rose-50 border-rose-200 text-rose-700';
+                          
+                          return (
+                            <div key={req.id} className={`${statusColor} border rounded-lg p-2.5 flex items-center justify-between text-[10px]`}>
+                              <div>
+                                <span className="font-black">{emp.name}</span> · {req.type} · {startDate}
+                              </div>
+                              <span className="font-black uppercase tracking-wider">{req.status}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Staff Leave Balance */}
+                  <div className="p-5 border-t border-slate-100">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">
+                      LEAVE BALANCE
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {staffList.map(staff => (
+                        <div key={staff.id} className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900">{staff.name}</span>
+                          <span className="text-xs font-black text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded">
+                            {staff.employeeProfile?.leaveBalance ?? 0} days
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

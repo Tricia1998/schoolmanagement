@@ -2,7 +2,41 @@ import React, { useState } from 'react';
 import { Clock, AlertTriangle, Crown, X, Zap, Star } from 'lucide-react';
 import { UserAccount } from '../types';
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+function getSchoolOwnerAccount(user: UserAccount, accounts: UserAccount[]) {
+  if (user.centralAccountId) {
+    const school = accounts.find(acc => acc.id === user.centralAccountId && acc.role === 'School');
+    if (school) return school;
+  }
+
+  if (user.linkedStudentId) {
+    const studentSubaccount = accounts.find(acc => acc.role === 'Student' && acc.linkedStudentId === user.linkedStudentId && acc.centralAccountId);
+    if (studentSubaccount?.centralAccountId) {
+      return accounts.find(acc => acc.id === studentSubaccount.centralAccountId && acc.role === 'School');
+    }
+  }
+
+  return undefined;
+}
+
+function getSchoolSubscriptionExpiry(user: UserAccount, accounts: UserAccount[]): string | undefined {
+  const school = getSchoolOwnerAccount(user, accounts);
+  return school?.subscriptionExpiry;
+}
+
+function getEffectiveSubscriptionExpiry(user: UserAccount, accounts: UserAccount[]): string | undefined {
+  if (user.accountType === 'demo' || user.subscriptionPlan === 'demo') {
+    return user.subscriptionExpiry;
+  }
+  const schoolExpiry = getSchoolSubscriptionExpiry(user, accounts);
+  return schoolExpiry || user.subscriptionExpiry;
+}
+
+function getEffectiveSubscriptionPlan(user: UserAccount, accounts: UserAccount[]): UserAccount['subscriptionPlan'] | undefined {
+  if (user.accountType === 'demo' || user.subscriptionPlan === 'demo') return 'demo';
+  const school = getSchoolOwnerAccount(user, accounts);
+  return school?.subscriptionPlan || user.subscriptionPlan;
+}
+
 export function isAccountExpired(acc: UserAccount): boolean {
   if (!acc.subscriptionExpiry) return false;
   return acc.subscriptionExpiry < new Date().toISOString().slice(0, 10);
@@ -18,17 +52,23 @@ export function daysRemaining(acc: UserAccount): number | null {
 // ── Demo / expiry banner shown inside the app header area ─────────────────
 interface DemoExpiryBannerProps {
   currentUser: UserAccount;
+  accounts: UserAccount[];
 }
 
-export function DemoExpiryBanner({ currentUser }: DemoExpiryBannerProps) {
+export function DemoExpiryBanner({ currentUser, accounts }: DemoExpiryBannerProps) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   if (currentUser.role === 'Super Admin') return null;
-  if (!currentUser.subscriptionExpiry) return null;
 
-  const days = daysRemaining(currentUser);
-  const isDemo = currentUser.accountType === 'demo' || currentUser.subscriptionPlan === 'demo';
-  const expired = isAccountExpired(currentUser);
+  const effectiveExpiry = getEffectiveSubscriptionExpiry(currentUser, accounts);
+  if (!effectiveExpiry) return null;
+
+  const effectivePlan = getEffectiveSubscriptionPlan(currentUser, accounts);
+  const effectiveUser = { ...currentUser, subscriptionExpiry: effectiveExpiry, subscriptionPlan: effectivePlan };
+
+  const days = daysRemaining(effectiveUser);
+  const isDemo = effectiveUser.accountType === 'demo' || effectiveUser.subscriptionPlan === 'demo';
+  const expired = effectiveExpiry < new Date().toISOString().slice(0, 10);
 
   // Don't show if plenty of time left (> 7 days) and not demo
   if (!expired && !isDemo && (days ?? 999) > 7) return null;
@@ -62,7 +102,7 @@ export function DemoExpiryBanner({ currentUser }: DemoExpiryBannerProps) {
         <span>
           {isDemo
             ? `Demo account · expires in ${days} day${days !== 1 ? 's' : ''}. Contact school admin to upgrade.`
-            : `Subscription expires in ${days} day${days !== 1 ? 's' : ''} (${currentUser.subscriptionExpiry}). Contact admin to renew.`}
+            : `Subscription expires in ${days} day${days !== 1 ? 's' : ''} (${effectiveExpiry}). Contact admin to renew.`}
         </span>
       </div>
       <button onClick={() => setDismissed(true)} className="p-1 hover:opacity-70 rounded-lg transition-colors shrink-0">

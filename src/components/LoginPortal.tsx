@@ -16,15 +16,46 @@ interface LoginPortalProps {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
-function isAccountExpired(acc: UserAccount): boolean {
-  if (!acc.subscriptionExpiry) return false;
-  return acc.subscriptionExpiry < new Date().toISOString().slice(0, 10);
+function getSchoolOwnerAccount(acc: UserAccount, accounts: UserAccount[]) {
+  if (acc.centralAccountId) {
+    const school = accounts.find(a => a.id === acc.centralAccountId && a.role === 'School');
+    if (school) return school;
+  }
+
+  if (acc.linkedStudentId) {
+    const studentSubaccount = accounts.find(a => a.role === 'Student' && a.linkedStudentId === acc.linkedStudentId && a.centralAccountId);
+    if (studentSubaccount?.centralAccountId) {
+      return accounts.find(a => a.id === studentSubaccount.centralAccountId && a.role === 'School');
+    }
+  }
+
+  return undefined;
 }
 
-function daysRemaining(acc: UserAccount): number | null {
-  if (!acc.subscriptionExpiry) return null;
+function getSchoolSubscriptionExpiry(acc: UserAccount, accounts: UserAccount[]): string | undefined {
+  const school = getSchoolOwnerAccount(acc, accounts);
+  return school?.subscriptionExpiry;
+}
+
+function getEffectiveSubscriptionExpiry(acc: UserAccount, accounts: UserAccount[]): string | undefined {
+  if (acc.accountType === 'demo' || acc.subscriptionPlan === 'demo') {
+    return acc.subscriptionExpiry;
+  }
+  const schoolExpiry = getSchoolSubscriptionExpiry(acc, accounts);
+  return schoolExpiry || acc.subscriptionExpiry;
+}
+
+function isAccountExpired(acc: UserAccount, accounts: UserAccount[]): boolean {
+  const expiry = getEffectiveSubscriptionExpiry(acc, accounts);
+  if (!expiry) return false;
+  return expiry < new Date().toISOString().slice(0, 10);
+}
+
+function daysRemaining(acc: UserAccount, accounts: UserAccount[]): number | null {
+  const expiry = getEffectiveSubscriptionExpiry(acc, accounts);
+  if (!expiry) return null;
   return Math.max(0, Math.ceil(
-    (new Date(acc.subscriptionExpiry).getTime() - Date.now()) / 86_400_000
+    (new Date(expiry).getTime() - Date.now()) / 86_400_000
   ));
 }
 
@@ -36,6 +67,13 @@ function planLabel(plan?: string) {
     case 'premium':  return { text: 'Premium',  cls: 'bg-amber-100 text-amber-700 border-amber-300' };
     default:         return null;
   }
+}
+
+function getDefaultSchoolCentralAccountId(accounts: UserAccount[]): string | undefined {
+  const schoolAccount = accounts.find(a => a.role === 'School');
+  if (schoolAccount?.id) return schoolAccount.id;
+  const schoolAdmin = accounts.find(a => a.role === 'School Admin' && a.centralAccountId);
+  return schoolAdmin?.centralAccountId;
 }
 
 const AVATAR_COLORS = [
@@ -87,28 +125,26 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
   const clearErrors = () => { setErrorMessage(null); };
   const switchMode  = (m: Mode) => { setActiveMode(m); clearErrors(); setSRegSuccess(null); setPRegSuccess(null); setResetSuccess(null); };
 
-  // ── Login handler (with expiry check) ────────────────────────────────────
-  const handleLogin = (e: React.FormEvent) => {
+  // ── Login handler — tries user accounts first, then school registry ───────
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     clearErrors();
-    if (!emailInput.trim())        { setErrorMessage('Please enter your email address.'); return; }
-    if (passwordInput.length < 6)  { setErrorMessage('Password must be at least 6 characters.'); return; }
+    if (!emailInput.trim())       { setErrorMessage('Please enter your email or school ID.'); return; }
+    if (passwordInput.length < 6) { setErrorMessage('Password must be at least 6 characters.'); return; }
     setIsLoggingIn(true);
-    setTimeout(() => {
-      const match = accounts.find(a => a.email.trim().toLowerCase() === emailInput.trim().toLowerCase());
-      if (!match) {
-        setErrorMessage('No account found for this email. Please register or contact admin.');
-        setIsLoggingIn(false);
-        return;
-      }
+
+    const input = emailInput.trim().toLowerCase();
+
+    // 1. Try user account login (by email)
+    const match = accounts.find(a => a.email.trim().toLowerCase() === input);
+    if (match) {
       const storedPass = localStorage.getItem('sms_password_' + match.email.trim().toLowerCase());
       if (storedPass && passwordInput !== storedPass) {
         setErrorMessage('Incorrect password. Please try again or use Forgot Password.');
         setIsLoggingIn(false);
         return;
       }
-      // Expiry check — block expired accounts except Super Admin
-      if (match.role !== 'Super Admin' && isAccountExpired(match)) {
+      if (match.role !== 'Super Admin' && isAccountExpired(match, accounts)) {
         setErrorMessage(
           match.accountType === 'demo'
             ? '⏰ Your demo account expired. Contact the school to get a full subscription.'
@@ -118,7 +154,55 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
         return;
       }
       onLoginSuccess(match);
-    }, 600);
+      return;
+    }
+
+    // 2. No user account found — try school registry login
+    // Schools log in with their school ID (slug) or email like admin@mufakose1.mwanalearn
+    try {
+      const res = await fetch('/api/schools/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: input, password: passwordInput }),
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        // Set active school so all subsequent API calls are scoped correctly
+        const { setActiveSchoolId } = await import('../apiFetch');
+        setActiveSchoolId(data.schoolId);
+
+        // Build a synthetic Administrator session for this school
+        const schoolUser: UserAccount = {
+          id: 'school_' + data.schoolId,
+          name: data.name,
+          role: 'Administrator',
+          initials: data.name.slice(0, 2).toUpperCase(),
+          avatarColor: 'bg-indigo-700 text-white ring-2 ring-indigo-300',
+          email: input,
+          schoolId: data.schoolId,
+          accountType: 'staff',
+          subscriptionPlan: data.plan,
+          subscriptionExpiry: data.planExpiry || undefined,
+          registeredAt: new Date().toISOString(),
+        };
+        localStorage.setItem('sms_password_' + schoolUser.email, passwordInput);
+        onRegisterSuccess(schoolUser);
+        onLoginSuccess(schoolUser);
+        return;
+      }
+      // Show the specific server error (wrong password, expired, etc.)
+      if (data.error) {
+        setErrorMessage(data.error);
+        setIsLoggingIn(false);
+        return;
+      }
+    } catch {
+      // Server error — fall through to generic error
+    }
+
+    setErrorMessage('No account or school found. Check your email / school ID and password.');
+    setIsLoggingIn(false);
   };
 
   // ── Student registration handler ─────────────────────────────────────────
@@ -140,13 +224,14 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
     setSIsRegistering(true);
     setTimeout(() => {
       const newAcc: UserAccount = {
-        id: 'acc' + String(accounts.length + 101),
+        id: 'acc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
         name: sRegName.trim(),
         email: sRegEmail.trim().toLowerCase(),
         role: 'Student',
         initials: sRegName.trim().split(' ').map(p => p[0]).join('').toUpperCase().slice(0, 2) || 'ST',
         avatarColor: AVATAR_COLORS[accounts.length % AVATAR_COLORS.length],
         linkedStudentId: sRegLinkedId,
+        centralAccountId: getDefaultSchoolCentralAccountId(accounts),
         accountType: 'student',
         subscriptionPlan: 'basic',
         subscriptionExpiry: (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10); })(),
@@ -180,7 +265,12 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
       const res = await fetch('/api/register-parent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: pRegName.trim(), email: pRegEmail.trim().toLowerCase(), linkedStudentId: pRegLinkedId }),
+        body: JSON.stringify({
+          name: pRegName.trim(),
+          email: pRegEmail.trim().toLowerCase(),
+          linkedStudentId: pRegLinkedId,
+          centralAccountId: getDefaultSchoolCentralAccountId(accounts),
+        }),
       });
       const data = await res.json();
       if (!data.success) { setErrorMessage(data.error || 'Registration failed. Try again.'); setPIsRegistering(false); return; }
@@ -388,7 +478,8 @@ export default function LoginPortal({ accounts, students, onLoginSuccess, onRegi
               <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mt-0.5">Access your school portal</p>
             </div>
             {errorBox}
-            {renderField('Email Address', emailInput, setEmailInput, 'you@school.edu', { type: 'email', Icon: Mail })}
+            {renderField('Email or School ID', emailInput, setEmailInput, 'email@school.edu or school-id', { Icon: Mail })}
+            <p className="text-[10px] text-slate-400 -mt-3">Staff and students enter their email. School admins enter their school ID (e.g. greenview-primary) or email.</p>
             <div className="space-y-1">
               <div className="flex justify-between items-center">
                 <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Password</label>

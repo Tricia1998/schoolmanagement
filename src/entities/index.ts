@@ -21,3 +21,6 @@ export { HostelAllocation } from './HostelAllocation';
 export { TransportRoute } from './TransportRoute';
 export { StaffAttendance } from './StaffAttendance';
 export { Asset } from './Asset';
+export { HomeworkItem } from './HomeworkItem';
+export { School } from './School';
+export { PaymentRequest } from './PaymentRequest';

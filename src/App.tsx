@@ -36,12 +36,14 @@ import {
   Archive,
   Crown,
   Zap,
+  Building2,
   Users,
   Calendar,
   Plus,
   Trash2,
   MessageSquare,
   GraduationCap,
+  Menu,
 } from "lucide-react";
 
 import {
@@ -83,8 +85,8 @@ import {
 import type { HomeworkItem as HomeworkItemType } from "./components/HomeworkLibrary";
 import ParentPortal from "./components/ParentPortal";
 import Dashboard from "./components/Dashboard";
-import BiometricAttendance from "./components/BiometricAttendance";
-import StaffAttendanceRegister from "./components/StaffAttendanceRegister";
+import UnifiedAttendanceModule from "./components/UnifiedAttendanceModule";
+import type { Period as UnifiedPeriod } from "./components/UnifiedAttendanceModule";
 import AssetRegister from "./components/AssetRegister";
 import TimetableModule from "./components/TimetableModule";
 import ExamResultsModule from "./components/ExamResultsModule";
@@ -98,16 +100,21 @@ import LiveTutorialModule from "./components/LiveTutorialModule";
 import NoticesModule from "./components/NoticesModule";
 import PayrollModule from "./components/PayrollModule";
 import NotificationSystem from "./components/NotificationSystem";
+import SchoolManager from "./components/SchoolManager";
 import ImportModule from "./components/ImportModule";
 import DatabaseViewer from "./components/DatabaseViewer";
+import BoardingModule from "./components/BoardingModule";
+import TransportModule from "./components/TransportModule";
 
 function getSchoolOwnerAccount(
   user: UserAccount,
   accounts: UserAccount[],
 ): UserAccount | undefined {
   if (user.centralAccountId) {
+    // First check registered schools registry (new system)
+    // Then fall back to accounts with School role (legacy)
     const school = accounts.find(
-      (acc) => acc.id === user.centralAccountId && acc.role === "School",
+      (acc) => acc.id === user.centralAccountId,
     );
     if (school) return school;
   }
@@ -185,9 +192,74 @@ function buildEffectiveCurrentUser(
   return getAccountWithEffectiveSubscription(user, accounts);
 }
 
+import { setActiveSchoolId, initActiveSchoolId, getActiveSchoolId } from './apiFetch';
+
+// ── ReceiptViewer — lazy-loads receipt from server on first expand ──────────
+function ReceiptViewer({ paymentId, fileName, mimeType, cachedDataUrl }: {
+  paymentId: string; fileName?: string; mimeType?: string; cachedDataUrl?: string;
+}) {
+  const [dataUrl, setDataUrl] = React.useState<string | null>(cachedDataUrl ?? null);
+  const [loading, setLoading] = React.useState(false);
+  const [expanded, setExpanded] = React.useState(false);
+  const [err, setErr] = React.useState('');
+
+  const load = async () => {
+    if (dataUrl) { setExpanded(true); return; }
+    setLoading(true); setErr('');
+    try {
+      const res = await fetch(`/api/payment-requests/${paymentId}/receipt`);
+      const json = await res.json();
+      if (json.receiptDataUrl) { setDataUrl(json.receiptDataUrl); setExpanded(true); }
+      else setErr('Receipt file not found.');
+    } catch { setErr('Could not load receipt.'); }
+    finally { setLoading(false); }
+  };
+
+  const isImage = mimeType?.startsWith('image/') || fileName?.match(/\.(png|jpe?g|gif|bmp)$/i);
+  const isPdf   = mimeType === 'application/pdf' || fileName?.match(/\.pdf$/i);
+
+  return (
+    <div className="mt-3">
+      {!expanded ? (
+        <button onClick={load} disabled={loading}
+          className="flex items-center gap-2 text-xs font-black text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-2 rounded-xl transition-all disabled:opacity-50">
+          {loading
+            ? <><div className="w-3.5 h-3.5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" /> Loading receipt…</>
+            : <>📎 View Receipt{fileName ? `: ${fileName}` : ''}</>}
+        </button>
+      ) : (
+        <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-black text-indigo-800 uppercase tracking-widest">Proof of Payment</p>
+            <button onClick={() => setExpanded(false)} className="text-[10px] text-indigo-500 underline font-black">Hide</button>
+          </div>
+          {dataUrl && isImage && <img src={dataUrl} alt={fileName ?? 'Receipt'} className="max-w-full rounded-lg border border-indigo-300" />}
+          {dataUrl && isPdf && (
+            <button onClick={() => {
+              // Chrome blocks data: URIs for PDFs — convert to blob URL instead
+              const b64 = dataUrl.split(',')[1];
+              const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+              const blob = new Blob([bytes], { type: 'application/pdf' });
+              const url  = URL.createObjectURL(blob);
+              const a    = window.open(url, '_blank');
+              // Revoke after a short delay to allow the tab to load
+              setTimeout(() => URL.revokeObjectURL(url), 30000);
+            }} className="text-indigo-700 underline text-xs font-black">
+              Open PDF — {fileName}
+            </button>
+          )}
+          {dataUrl && !isImage && !isPdf && <a href={dataUrl} download={fileName ?? 'receipt'} className="text-indigo-700 underline text-xs font-black">Download — {fileName}</a>}
+        </div>
+      )}
+      {err && <p className="text-xs text-red-600 font-black mt-1">{err}</p>}
+    </div>
+  );
+}
+
 export default function App() {
   // Navigation
   const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [accountsPageTab, setAccountsPageTab] = useState<
     "accounts" | "leave-requests"
   >("accounts");
@@ -329,6 +401,9 @@ export default function App() {
   >([]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [homework, setHomework] = useState<HomeworkItemType[]>([]);
+  // Registered schools from the schools registry (loaded for school selector UI)
+  const [registeredSchools, setRegisteredSchools] = useState<Array<{id:string;name:string;plan:string;status:string}>>([]);
+  const [periods, setPeriods] = useState<UnifiedPeriod[]>([]);
 
   // Staff Management Modal States
   const [leaveRequestModal, setLeaveRequestModal] = useState<{
@@ -454,65 +529,10 @@ export default function App() {
   };
 
   const renderReceiptPreview = (req: PaymentRequest) => {
-    if (!req.receiptDataUrl) return null;
-
-    if (
-      isReceiptImage(
-        req.receiptMimeType ?? undefined,
-        req.receiptFileName ?? undefined,
-      )
-    ) {
-      return (
-        <div className="mt-4 p-4 bg-indigo-50 border border-indigo-200 rounded-lg">
-          <p className="text-[10px] font-black text-indigo-800 uppercase tracking-widest mb-3">
-            Proof of Payment
-          </p>
-          <img
-            src={req.receiptDataUrl}
-            alt={req.receiptFileName ?? "Receipt"}
-            className="max-w-full h-auto rounded-lg border border-indigo-300 shadow-sm"
-          />
-        </div>
-      );
-    }
-
-    if (
-      req.receiptMimeType === "application/pdf" ||
-      req.receiptFileName?.match(/\.pdf$/i)
-    ) {
-      return (
-        <div className="mt-4 p-4 bg-indigo-50 border border-indigo-200 rounded-lg">
-          <p className="text-[10px] font-black text-indigo-800 uppercase tracking-widest mb-3">
-            Proof of Payment
-          </p>
-          <a
-            href={req.receiptDataUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-block text-indigo-700 underline"
-          >
-            Open PDF receipt
-            {req.receiptFileName ? `: ${req.receiptFileName}` : ""}
-          </a>
-        </div>
-      );
-    }
-
-    return (
-      <div className="mt-4 p-4 bg-indigo-50 border border-indigo-200 rounded-lg">
-        <p className="text-[10px] font-black text-indigo-800 uppercase tracking-widest mb-3">
-          Proof of Payment
-        </p>
-        <a
-          href={req.receiptDataUrl}
-          download={req.receiptFileName ?? "receipt"}
-          className="inline-block text-indigo-700 underline"
-        >
-          Download receipt document
-          {req.receiptFileName ? `: ${req.receiptFileName}` : ""}
-        </a>
-      </div>
-    );
+    // receiptDataUrl is no longer in load-all — it's fetched on demand
+    // Use the ReceiptViewer component which lazy-loads from the server
+    if (!req.receiptFileName && !req.receiptMimeType) return null;
+    return <ReceiptViewer paymentId={req.id} fileName={req.receiptFileName ?? undefined} mimeType={req.receiptMimeType ?? undefined} cachedDataUrl={req.receiptDataUrl ?? undefined} />;
   };
 
   const deleteStudent = async (id: string) => {
@@ -667,6 +687,16 @@ export default function App() {
     }
   };
 
+  // Lock body scroll when mobile sidebar drawer is open
+  React.useEffect(() => {
+    if (mobileSidebarOpen) {
+      document.body.classList.add('sidebar-open');
+    } else {
+      document.body.classList.remove('sidebar-open');
+    }
+    return () => document.body.classList.remove('sidebar-open');
+  }, [mobileSidebarOpen]);
+
   // Primary Database Loader
   useEffect(() => {
     // ── Version-based localStorage flush ──────────────────────────────────
@@ -696,6 +726,12 @@ export default function App() {
         const response = await fetch("/api/load-all");
         const data = await response.json();
 
+        // Sync the active school ID silently — this confirms the current
+        // school identity but does NOT trigger a reload.
+        if (data.schoolId) {
+          initActiveSchoolId(data.schoolId);
+        }
+
         if (data) {
           if (data.students !== undefined) setStudents(data.students);
           if (data.assignments !== undefined) setAssignments(data.assignments);
@@ -709,6 +745,32 @@ export default function App() {
             setStaffAttendance(data.staffAttendance);
           if (data.assets !== undefined) setAssets(data.assets);
           if (data.homework !== undefined) setHomework(data.homework);
+
+          // Load registered schools for the school selector UI
+          // Use the platform admin key from localStorage if available
+          try {
+            const platformKey = localStorage.getItem('sms_platform_key') || 'mwanalearn-platform-admin';
+            const schoolsRes = await fetch('/api/schools', { headers: { 'x-platform-key': platformKey } });
+            const schoolsData = await schoolsRes.json();
+            if (schoolsData.success && schoolsData.schools) {
+              setRegisteredSchools(schoolsData.schools.filter((s: any) => s.status === 'active'));
+            }
+          } catch { /* non-critical — school selector will just be empty */ }
+
+          // Seed account passwords from the server into localStorage so login works
+          // on any browser without needing the admin to manually set them.
+          try {
+            const pwRes = await fetch('/api/account-passwords');
+            const pwData = await pwRes.json();
+            if (pwData.success && pwData.passwords) {
+              Object.entries(pwData.passwords).forEach(([email, password]) => {
+                const key = 'sms_password_' + email.toLowerCase();
+                if (!localStorage.getItem(key)) {
+                  localStorage.setItem(key, password as string);
+                }
+              });
+            }
+          } catch { /* non-critical */ }
           if (data.accounts !== undefined) {
             const loadedAccounts = normalizeCapturedAccounts(data.accounts);
             setAccounts(loadedAccounts);
@@ -782,6 +844,40 @@ export default function App() {
     initPlatformState();
   }, []);
 
+  // Reload data when the user switches to a DIFFERENT school account.
+  // Re-fetches load-all with the new school ID instead of reloading the page.
+  useEffect(() => {
+    const handleSchoolChange = async (e: Event) => {
+      const newId = (e as CustomEvent).detail;
+      if (!newId) return;
+      setIsLoadingData(true);
+      try {
+        const response = await fetch('/api/load-all');
+        const data = await response.json();
+        if (data) {
+          if (data.students   !== undefined) setStudents(data.students);
+          if (data.grades     !== undefined) setGrades(data.grades);
+          if (data.attendance !== undefined) setAttendance(data.attendance);
+          if (data.assignments!== undefined) setAssignments(data.assignments);
+          if (data.communications !== undefined) setCommunications(data.communications);
+          if (data.assets     !== undefined) setAssets(data.assets);
+          if (data.homework   !== undefined) setHomework(data.homework);
+          if (data.accounts   !== undefined) {
+            const loaded = normalizeCapturedAccounts(data.accounts);
+            setAccounts(loaded);
+          }
+        }
+      } catch (e) {
+        console.error('School switch reload failed', e);
+      } finally {
+        setIsLoadingData(false);
+        setActiveTab('dashboard');
+      }
+    };
+    window.addEventListener('schoolIdChanged', handleSchoolChange);
+    return () => window.removeEventListener('schoolIdChanged', handleSchoolChange);
+  }, []);
+
   // Save changes back to localStorage automatically for second-tier fallback redundancy
   useEffect(() => {
     if (accounts.length > 0) {
@@ -850,6 +946,12 @@ export default function App() {
     }
   }, [assets]);
 
+  // ── Active school ID (drives all client-side filtering) ───────────────────
+  // This is the schoolId sent as X-School-ID on every API request.
+  // All data arriving from load-all is already server-scoped by this value.
+  // Client-side derived views use it as the source of truth for filtering.
+  const activeSchoolId = getActiveSchoolId() || 'default';
+
   const schoolSubaccountMap = accounts.reduce<Record<string, UserAccount[]>>(
     (map, user) => {
       if (user.centralAccountId) {
@@ -867,61 +969,89 @@ export default function App() {
           (acc) =>
             acc.id === currentUser.centralAccountId ||
             acc.id === currentUser.id ||
-            acc.centralAccountId === currentUser.centralAccountId,
+            acc.centralAccountId === currentUser.centralAccountId ||
+            (acc as any).schoolId === activeSchoolId,
         )
-      : accounts;
+      : currentUser.role === "Super Admin" || currentUser.role === "Administrator"
+        ? accounts
+        : accounts.filter(
+            (acc) =>
+              !(acc as any).schoolId ||
+              (acc as any).schoolId === activeSchoolId,
+          );
 
   const visiblePaymentRequests =
     currentUser.role === "School Admin" && currentUser.centralAccountId
       ? paymentRequests.filter((req) => {
           const submitter = accounts.find((acc) => acc.id === req.submittedBy);
-          return submitter?.centralAccountId === currentUser.centralAccountId;
+          return (
+            submitter?.centralAccountId === currentUser.centralAccountId ||
+            (submitter as any)?.schoolId === activeSchoolId
+          );
         })
       : paymentRequests;
 
+  // ── School-scoped filtering ────────────────────────────────────────────────
+  // Since load-all is already server-scoped by activeSchoolId (via X-School-ID
+  // header), all state arrays contain only this school's data. The helpers
+  // below provide an extra client-side guard for edge cases (e.g. cached data
+  // from a previous session) and for the "Only My School" checkbox.
+
   const isSchoolScopedUser =
     currentUser.role !== "Super Admin" &&
-    currentUser.role !== "Administrator" &&
-    !!currentUser.centralAccountId;
+    currentUser.role !== "Administrator";
 
+  // A student belongs to the current school if its schoolId matches, or
+  // (legacy) if its centralAccountId matches, or if a linked account does.
   const isStudentInCurrentSchool = (student: Student) => {
-    if (!currentUser.centralAccountId) return false;
-    const studentCentral = (student as any).centralAccountId;
-    if (studentCentral) return studentCentral === currentUser.centralAccountId;
-    return accounts.some(
-      (acc) =>
-        acc.linkedStudentId === student.id &&
-        acc.centralAccountId === currentUser.centralAccountId,
-    );
+    // Primary: server-stamped schoolId (new records)
+    const studentSchoolId = (student as any).schoolId;
+    if (studentSchoolId) return studentSchoolId === activeSchoolId;
+    // Legacy fallback: centralAccountId chain
+    if (currentUser.centralAccountId) {
+      const studentCentral = (student as any).centralAccountId;
+      if (studentCentral) return studentCentral === currentUser.centralAccountId;
+      return accounts.some(
+        (acc) =>
+          acc.linkedStudentId === student.id &&
+          acc.centralAccountId === currentUser.centralAccountId,
+      );
+    }
+    // Super Admin / Administrator — see everything
+    return true;
   };
 
   const visibleStudents = isSchoolScopedUser
     ? students.filter(isStudentInCurrentSchool)
     : students;
 
-  const studentsForView = isSchoolScopedUser ? visibleStudents : students;
+  const [showOnlyMySchool, setShowOnlyMySchool] = useState<boolean>(false);
+
+  // studentsForView: what the roster and gradebook iterate over
+  const studentsForView = showOnlyMySchool
+    ? students.filter(isStudentInCurrentSchool)
+    : isSchoolScopedUser
+      ? visibleStudents
+      : students;
 
   const gradesForView = isSchoolScopedUser
     ? grades.filter((g) => {
         const student = students.find((s) => s.id === g.studentId);
-        if (!student) return false;
-        return isStudentInCurrentSchool(student);
+        return student ? isStudentInCurrentSchool(student) : false;
       })
     : grades;
 
   const attendanceForView = isSchoolScopedUser
     ? attendance.filter((a) => {
         const student = students.find((s) => s.id === a.studentId);
-        if (!student) return false;
-        return isStudentInCurrentSchool(student);
+        return student ? isStudentInCurrentSchool(student) : false;
       })
     : attendance;
 
   const communicationsForView = isSchoolScopedUser
     ? communications.filter((c) => {
         const student = students.find((s) => s.id === c.studentId);
-        if (!student) return false;
-        return isStudentInCurrentSchool(student);
+        return student ? isStudentInCurrentSchool(student) : false;
       })
     : communications;
 
@@ -935,11 +1065,11 @@ export default function App() {
 
   const homeworkForView = isSchoolScopedUser
     ? homework.filter((h) => {
-        if (
-          h.centralAccountId &&
-          h.centralAccountId === currentUser.centralAccountId
-        )
-          return true;
+        const hwSchoolId = (h as any).schoolId;
+        if (hwSchoolId) return hwSchoolId === activeSchoolId;
+        // Legacy fallback
+        if (h.centralAccountId && currentUser.centralAccountId)
+          return h.centralAccountId === currentUser.centralAccountId;
         const teacher = accounts.find((acc) => acc.id === h.teacherId);
         return teacher?.centralAccountId === currentUser.centralAccountId;
       })
@@ -947,31 +1077,32 @@ export default function App() {
 
   const visibleAssets = isSchoolScopedUser
     ? assets.filter((asset) => {
-        if (!asset.assignedTo) return false;
+        const assetSchoolId = (asset as any).schoolId;
+        if (assetSchoolId) return assetSchoolId === activeSchoolId;
+        // Legacy: try assigned account
+        if (!asset.assignedTo) return true; // unassigned assets visible to all
         const acc = accounts.find((a) => a.id === asset.assignedTo);
-        return acc?.centralAccountId === currentUser.centralAccountId;
+        return !acc || acc.centralAccountId === currentUser.centralAccountId;
       })
     : assets;
 
   const staffAttendanceForView = isSchoolScopedUser
     ? staffAttendance.filter((sA) => {
+        const saSchoolId = (sA as any).schoolId;
+        if (saSchoolId) return saSchoolId === activeSchoolId;
         const acc = accounts.find((a) => a.id === sA.employeeId);
-        return acc?.centralAccountId === currentUser.centralAccountId;
+        return !acc || acc.centralAccountId === currentUser.centralAccountId;
       })
     : staffAttendance;
 
-  const visibleSchoolAccountsCount = visibleAccounts.filter(
-    (a) => a.role === "School",
-  ).length;
+  // School accounts count now comes from the registered schools registry
+  const visibleSchoolAccountsCount = registeredSchools.length;
   const visibleSubaccountCount =
     currentUser.role === "School Admin" && currentUser.centralAccountId
-      ? accounts.filter(
-          (a) => a.centralAccountId === currentUser.centralAccountId,
-        ).length
-      : Object.values(schoolSubaccountMap).reduce(
-          (sum, list) => sum + list.length,
-          0,
-        );
+      ? accounts.filter((a) => a.centralAccountId === currentUser.centralAccountId).length
+      : currentUser.role === "Administrator" && (currentUser as any).schoolId
+        ? accounts.filter((a) => (a as any).schoolId === (currentUser as any).schoolId).length
+        : Object.values(schoolSubaccountMap).reduce((sum, list) => sum + list.length, 0);
 
   // General App Settings & Search States
   const [searchQuery, setSearchQuery] = useState("");
@@ -1030,6 +1161,7 @@ export default function App() {
   const [draftedBody, setDraftedBody] = useState<string>("");
   const [draftMode, setDraftMode] = useState<"ai" | "fallback" | null>(null);
   const [draftError, setDraftError] = useState<string>("");
+  const [draftWarning, setDraftWarning] = useState<string>("");
 
   // Auto-set parent details when commStudentId changes
   const activeCommStudent = students.find((s) => s.id === commStudentId);
@@ -1066,6 +1198,8 @@ export default function App() {
     }
     setDraftedSubject("");
     setDraftedBody("");
+    setDraftError("");
+    setDraftWarning("");
     setActiveTab("communications");
   };
 
@@ -1096,14 +1230,10 @@ export default function App() {
   const handleCreateAccount = (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Only Super Admin or School Admin can create accounts and allocate roles
-    if (
-      currentUser.role !== "Super Admin" &&
-      currentUser.role !== "School Admin"
-    ) {
-      alert(
-        "Access denied. Only Super Admin or School Admin can create and allocate user roles.",
-      );
+    // Super Admin, Administrator, and School Admin can all create accounts
+    const canCreate = ["Super Admin", "Administrator", "School Admin"].includes(currentUser.role);
+    if (!canCreate) {
+      alert("Access denied. Only Administrators and School Admins can create and allocate user roles.");
       return;
     }
     if (!newAccountForm.name || !newAccountForm.email) {
@@ -1111,26 +1241,29 @@ export default function App() {
       return;
     }
 
-    if (
-      currentUser.role === "School Admin" &&
-      ["School", "Super Admin"].includes(newAccountForm.role)
-    ) {
-      alert(
-        "School Admins may only create users tied to their own school. Choose a school-scoped role to continue.",
-      );
+    // School-scoped roles cannot create Super Admin accounts
+    const isSchoolLevel = currentUser.role === "School Admin" || 
+      (currentUser.role === "Administrator" && !!(currentUser as any).schoolId);
+    if (isSchoolLevel && ["School", "Super Admin"].includes(newAccountForm.role)) {
+      alert("School admins may only create users tied to their own school. Choose a school-scoped role to continue.");
       return;
     }
-    const selectedCentralAccountId = ["School", "Super Admin"].includes(
-      newAccountForm.role,
-    )
+
+    // Derive the school ID from the current user — covers all non-Super Admin roles
+    const currentSchoolId =
+      currentUser.schoolId ||
+      (currentUser as any).schoolId ||
+      currentUser.centralAccountId ||
+      activeSchoolId ||
+      undefined;
+
+    const selectedCentralAccountId = ["School", "Super Admin"].includes(newAccountForm.role)
       ? ""
-      : newAccountForm.centralAccountId ||
-        (currentUser.role === "School Admin"
-          ? currentUser.centralAccountId
-          : "");
+      : newAccountForm.centralAccountId || currentSchoolId || "";
 
     if (!["School", "Super Admin"].includes(newAccountForm.role)) {
-      if (!selectedCentralAccountId) {
+      // Only Super Admin needs to explicitly pick a school — everyone else is auto-scoped
+      if (currentUser.role === "Super Admin" && !selectedCentralAccountId) {
         alert("Please select the owning school account for this user.");
         return;
       }
@@ -1159,7 +1292,7 @@ export default function App() {
       return;
     }
 
-    const accountId = "acc" + String(accounts.length + 101);
+    const accountId = "acc_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const parts = newAccountForm.name.trim().split(" ");
     const initials =
       parts
@@ -1209,9 +1342,8 @@ export default function App() {
         : undefined;
 
     const schoolExpiry = selectedCentralAccountId
-      ? accounts.find(
-          (a) => a.id === selectedCentralAccountId && a.role === "School",
-        )?.subscriptionExpiry
+      ? (registeredSchools.find((s) => s.id === selectedCentralAccountId) as any)?.planExpiry
+        || accounts.find((a) => a.id === selectedCentralAccountId)?.subscriptionExpiry
       : undefined;
 
     const created: UserAccount = {
@@ -1231,7 +1363,10 @@ export default function App() {
           ? newAccountForm.subjectArea
           : undefined,
       employeeProfile,
-      // All admin-created accounts start with the school's expiry if linked to a school, otherwise 30 days
+      // Tag with the school the account belongs to.
+      // If a school was selected via the dropdown, use that schoolId.
+      // Otherwise fall back to the active school of the current session.
+      schoolId: selectedCentralAccountId || activeSchoolId || undefined,
       accountType:
         newAccountForm.role === "Parent"
           ? "parent"
@@ -1281,7 +1416,10 @@ export default function App() {
   const handleSwitchAccount = (acc: UserAccount) => {
     setCurrentUser(acc);
     setIsAccountDropdownOpen(false);
-    setActiveTab("dashboard"); // Always head to dashboard when switcher triggers
+    setActiveTab("dashboard");
+    // Re-scope API calls when switching to a different school account
+    const schoolId = acc.centralAccountId || (acc.role === 'School' ? acc.id : null);
+    if (schoolId) setActiveSchoolId(schoolId);
   };
 
   const addStaffAttendanceRecord = (
@@ -1694,7 +1832,8 @@ export default function App() {
 
   // Student filtering and pagination helpers
   const getFilteredAndSortedStudents = () => {
-    let filtered = students.filter((student) => {
+    // Always start from the school-scoped view
+    let filtered = studentsForView.filter((student) => {
       const matchesSearch =
         student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         student.parentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1813,8 +1952,7 @@ export default function App() {
 
   // Calculate student rankings based on overall average
   const calculateStudentRankings = () => {
-    // Calculate average for each student
-    const studentAverages = students.map((student) => {
+    const studentAverages = studentsForView.map((student) => {
       const average = calculateStudentAverage(student.id);
       return {
         studentId: student.id,
@@ -1851,7 +1989,7 @@ export default function App() {
 
     subjects.forEach((subject) => {
       // Calculate average for each student in this subject
-      const studentSubjectAverages = students.map((student) => {
+      const studentSubjectAverages = studentsForView.map((student) => {
         const subjectAsgs = assignments.filter(
           (asg) => asg.subject === subject,
         );
@@ -1886,11 +2024,12 @@ export default function App() {
   };
 
   const generateStudentId = () => {
-    const numericIds = students
-      .map((s) => parseInt(s.id.replace(/\D/g, ""), 10))
-      .filter((n) => !isNaN(n));
-    const nextId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
-    return `std${String(nextId).padStart(3, "0")}`;
+    // Use a combination of school ID slug + timestamp + random suffix
+    // so IDs are globally unique across schools and never collide in the DB.
+    const schoolSlug = (activeSchoolId || 'school').replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase();
+    const ts = Date.now().toString(36); // base-36 timestamp
+    const rand = Math.random().toString(36).slice(2, 5); // 3 random chars
+    return `${schoolSlug}_${ts}${rand}`;
   };
 
   const handleSetStudentStatus = (
@@ -1976,6 +2115,8 @@ export default function App() {
       disciplineRecords: [],
       totalFees: 0,
       paidFees: 0,
+      // Tag with active school so client-side filters work immediately
+      ...(activeSchoolId ? { schoolId: activeSchoolId } as any : {}),
     };
     setStudents([...students, created]);
     saveStudent(created); // Sync SQL Table students
@@ -1994,7 +2135,7 @@ export default function App() {
 
     // Pre-populate current date attendance as Present
     const newAtt: AttendanceRecord = {
-      id: "att" + String(attendance.length + 101),
+      id: "att_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
       studentId,
       date: attendanceDate,
       status: "Present",
@@ -2025,7 +2166,7 @@ export default function App() {
       alert("Please specify assignment title and maximum score points.");
       return;
     }
-    const assignmentId = "asg" + String(assignments.length + 101);
+    const assignmentId = "asg_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const created: Assignment = {
       id: assignmentId,
       ...newAssignment,
@@ -2132,7 +2273,7 @@ export default function App() {
   };
 
   const setAllAttendanceForDay = (status: AttendanceStatus) => {
-    students.forEach((s) => {
+    studentsForView.forEach((s) => {
       updateAttendanceStatus(s.id, status);
     });
   };
@@ -2148,6 +2289,7 @@ export default function App() {
 
     setIsDrafting(true);
     setDraftError("");
+    setDraftWarning("");
     setDraftedBody("");
 
     // Fetch details of selected student for prompt context
@@ -2181,12 +2323,21 @@ export default function App() {
       });
 
       if (!res.ok) {
-        throw new Error(
-          `Draft engine response failed with status [${res.status}]`,
-        );
+        // Try to get a meaningful error from the response body
+        let errMsg = `Draft engine response failed with status [${res.status}]`;
+        try {
+          const errData = await res.json();
+          if (errData.error) errMsg = errData.error;
+        } catch {}
+        throw new Error(errMsg);
       }
 
       const data = await res.json();
+
+      // If server returned a warning (e.g. quota reached but fallback provided) show it
+      if (data.warning) {
+        setDraftWarning(data.warning);
+      }
 
       // Separate components of generated message (Subject + Body)
       const text = data.text || "";
@@ -2228,7 +2379,7 @@ export default function App() {
     }
 
     const newLog: CommunicationLog = {
-      id: "com" + String(communications.length + 101),
+      id: "com_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
       studentId: student.id,
       studentName: student.name,
       recipientName: student.parentName,
@@ -2285,11 +2436,33 @@ export default function App() {
     setIsLoggedIn(true);
     localStorage.setItem("sms_is_logged_in", "true");
     localStorage.setItem("sms_current_user", JSON.stringify(user));
+    // Scope all API calls to this user's school.
+    // Priority: explicit schoolId > centralAccountId (legacy) > School role id
+    const schoolId = (user as any).schoolId
+      || user.centralAccountId
+      || (user.role === 'School' ? user.id : null);
+    if (schoolId) setActiveSchoolId(schoolId);
+
+    // If this is a school-level login (id starts with 'school_'), ensure the
+    // user is in the accounts array so they can act as account creator
+    if (user.id.startsWith('school_')) {
+      setAccounts(prev => {
+        const exists = prev.some(a => a.id === user.id);
+        if (exists) return prev;
+        const withSchool = { ...user, schoolId: (user as any).schoolId } as any;
+        setTimeout(() => saveAccount(withSchool), 0);
+        return [...prev, withSchool];
+      });
+    }
   };
 
   const handleRegisterSuccess = (newAcc: UserAccount) => {
-    setAccounts((prev) => [...prev, newAcc]);
-    saveAccount(newAcc);
+    // Ensure the account is tagged with the active school before saving
+    const withSchool: UserAccount = activeSchoolId && !(newAcc as any).schoolId
+      ? { ...newAcc, schoolId: activeSchoolId } as any
+      : newAcc;
+    setAccounts((prev) => [...prev, withSchool]);
+    saveAccount(withSchool);
   };
 
   if (isLoadingData) {
@@ -2349,19 +2522,28 @@ export default function App() {
     >
       {/* ── Header ── */}
       <header
-        className="h-20 sm:h-24 bg-white border-b-2 border-slate-900 flex items-center justify-between px-4 sm:px-8 shrink-0 sticky top-0 z-40 shadow-[4px_4px_0px_#0f172a]"
+        className="h-16 sm:h-20 bg-white border-b-2 border-slate-900 flex items-center justify-between px-3 sm:px-8 shrink-0 sticky top-0 z-40 shadow-[4px_4px_0px_#0f172a] gap-2"
         id="app-header"
       >
+        {/* Hamburger — mobile only */}
+        <button
+          className="md:hidden flex items-center justify-center w-9 h-9 rounded-xl border-2 border-slate-900 bg-white shadow-[2px_2px_0px_#0f172a] shrink-0"
+          onClick={() => setMobileSidebarOpen(true)}
+          aria-label="Open menu"
+        >
+          <Menu className="w-4 h-4 text-slate-700" />
+        </button>
+
         {/* Logo */}
         <div className="flex items-center gap-2 shrink-0" id="header-brand">
-          <BookOpen className="w-8 h-8 text-indigo-600" />
-          <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+          <BookOpen className="w-6 h-6 sm:w-8 sm:h-8 text-indigo-600" />
+          <span className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
             MwanaLearn
           </span>
         </div>
 
-        {/* Active Term selector — centre */}
-        <div className="flex items-center gap-1.5 mx-auto">
+        {/* Active Term selector — centre, hidden on smallest screens */}
+        <div className="hidden xs:flex items-center gap-1 sm:gap-1.5 mx-auto">
           {(["Term 1", "Term 2", "Term 3"] as const).map((term) => (
             <button
               key={term}
@@ -2508,13 +2690,107 @@ export default function App() {
         accounts={accounts}
       />
 
+      {/* ── Mobile sidebar drawer overlay ── */}
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          {/* Backdrop */}
+          <div
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          {/* Drawer */}
+          <div className="relative z-10 w-72 max-w-[85vw] bg-white h-full overflow-y-auto shadow-[4px_0_24px_rgba(0,0,0,0.2)] flex flex-col">
+            {/* Drawer header */}
+            <div className="flex items-center justify-between px-4 py-4 border-b-2 border-slate-100 sticky top-0 bg-white z-10">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-6 h-6 text-indigo-600" />
+                <span className="font-black text-slate-900 text-lg">Menu</span>
+              </div>
+              <button
+                onClick={() => setMobileSidebarOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            {/* Reuse same sidebar nav content */}
+            <div className="px-4 pt-4 pb-20 flex-1" id="mobile-sidebar-nav-inner">
+              {/* We clone the sidebar nav content here by re-rendering the same nav JSX */}
+              <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase block mb-3">Navigation</span>
+              <nav className="space-y-1">
+                {[
+                  { id: "dashboard", label: "Dashboard", icon: Users, show: true },
+                  { id: "students", label: "Roster & Students", icon: UserPlus, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "grades",   label: "Gradebook",         icon: GraduationCap, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "attendance", label: "Attendance & Biometrics", icon: ClipboardList, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "communications", label: "AI Parent Portal",   icon: MessageSquare, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "fees",     label: "Fees & Arrears",    icon: Coins, show: isSchoolAdminOrHigher || currentUser.role === "Accountant" || currentUser.role === "School Admin" },
+                  { id: "accounts", label: "School Accounts & Roles", icon: Sliders, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "timetable", label: "Class Timetable",  icon: LayoutGrid, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Student" || currentUser.role === "School Admin" },
+                  { id: "staff-attendance", label: "Staff Attendance", icon: UserCheck, show: isSchoolAdminOrHigher || currentUser.role === "School Admin" },
+                  { id: "assets",   label: "Asset Register",    icon: Archive, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "boarding", label: "Boarding",          icon: Building2, show: isSchoolAdminOrHigher || currentUser.role === "School Admin" },
+                  { id: "transport", label: "Transport",        icon: Users, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "exams",    label: "Exam Results",      icon: FlaskConical, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Student" || currentUser.role === "School Admin" },
+                  { id: "library",  label: "Library",           icon: BookOpen, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Librarian" || currentUser.role === "School Admin" },
+                  { id: "papers",   label: "Past Papers",       icon: FileText, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Student" || currentUser.role === "School Admin" },
+                  { id: "practice", label: "Practice Questions",icon: CheckCircle, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Student" },
+                  { id: "homework", label: "Homework Library",  icon: ClipboardList, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Student" || currentUser.role === "Parent" },
+                  { id: "lessons",  label: "AI Lesson Plans",   icon: Sparkles, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "School Admin" },
+                  { id: "payroll",  label: "Payroll",           icon: DollarSign, show: isSchoolAdminOrHigher || currentUser.role === "Accountant" || currentUser.role === "School Admin" },
+                  { id: "notifications", label: "Fee Reminders", icon: Bell, show: isSchoolAdminOrHigher || currentUser.role === "Accountant" || currentUser.role === "School Admin" },
+                  { id: "ecd",      label: "ECD Learning",      icon: Baby, show: shouldShowECDTab() },
+                  { id: "tutorials", label: "Live Tutorials",   icon: Video, show: isSchoolAdminOrHigher || currentUser.role === "Teacher" || currentUser.role === "Student" },
+                  { id: "notices",  label: "Notices & Calendar", icon: Bell, show: true },
+                  { id: "import",   label: "Data Import",       icon: Upload, show: isSchoolAdminOrHigher || currentUser.role === "School Admin" },
+                  { id: "dbviewer", label: "DB Viewer",         icon: Database, show: currentUser.role === "Super Admin" },
+                  { id: "schools",  label: "Schools Registry",  icon: Building2, show: currentUser.role === "Super Admin" },
+                ].filter(n => n.show).map(nav => {
+                  const Icon = nav.icon;
+                  return (
+                    <button key={nav.id}
+                      onClick={() => { setActiveTab(nav.id); setMobileSidebarOpen(false); }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === nav.id ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}>
+                      <Icon className="w-4 h-4 shrink-0" />
+                      {nav.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 flex flex-row min-h-0" id="main-content-area">
         {/* ── Sidebar: desktop only, sticky ── */}
         <aside
-          className="hidden md:flex flex-col w-64 shrink-0 bg-white border-r-2 border-slate-900 sticky top-20 sm:top-24 h-[calc(100vh-5rem)] sm:h-[calc(100vh-6rem)] overflow-y-auto"
+          className="hidden md:flex flex-col w-64 shrink-0 bg-white border-r-2 border-slate-900 sticky top-16 sm:top-20 h-[calc(100vh-4rem)] sm:h-[calc(100vh-5rem)] overflow-y-auto"
           id="sidebar-nav"
         >
           <div className="px-4 pt-6 pb-4">
+            {/* ── Platform Admin section (Super Admin only) ── */}
+            {currentUser.role === "Super Admin" && (
+              <>
+                <span className="text-[10px] font-black tracking-widest text-indigo-400 uppercase block mb-2">
+                  Platform Admin
+                </span>
+                <nav className="space-y-1 mb-4 pb-4 border-b-2 border-slate-100">
+                  <button
+                    onClick={() => setActiveTab("schools")}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "schools" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    <Building2 className="w-4 h-4 shrink-0" /> Schools Registry
+                  </button>
+                  <button
+                    onClick={() => setActiveTab("dbviewer")}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "dbviewer" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    <Database className="w-4 h-4 shrink-0" /> DB Viewer
+                  </button>
+                </nav>
+              </>
+            )}
             <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase block mb-4">
               MAIN NAVIGATION
             </span>
@@ -2586,14 +2862,7 @@ export default function App() {
                     onClick={() => setActiveTab("attendance")}
                     className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "attendance" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
                   >
-                    <Calendar className="w-4 h-4 shrink-0" /> Attendance Tracker
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("biometric")}
-                    className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "biometric" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
-                  >
-                    <Fingerprint className="w-4 h-4 shrink-0" /> Biometric
-                    Register
+                    <Calendar className="w-4 h-4 shrink-0" /> Attendance & Biometrics
                   </button>
                   <button
                     onClick={() => setActiveTab("communications")}
@@ -2664,6 +2933,25 @@ export default function App() {
                   className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "assets" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
                 >
                   <Archive className="w-4 h-4 shrink-0" /> Asset Register
+                </button>
+              )}
+              {(isSchoolAdminOrHigher ||
+                currentUser.role === "School Admin") && (
+                <button
+                  onClick={() => setActiveTab("boarding")}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "boarding" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
+                >
+                  <Building2 className="w-4 h-4 shrink-0" /> Boarding
+                </button>
+              )}
+              {(isSchoolAdminOrHigher ||
+                currentUser.role === "Teacher" ||
+                currentUser.role === "School Admin") && (
+                <button
+                  onClick={() => setActiveTab("transport")}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "transport" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
+                >
+                  <Users className="w-4 h-4 shrink-0" /> Transport
                 </button>
               )}
               {(isSchoolAdminOrHigher ||
@@ -2795,15 +3083,23 @@ export default function App() {
                   <Database className="w-4 h-4 shrink-0" /> DB Viewer
                 </button>
               )}
+              {currentUser.role === "Super Admin" && (
+                <button
+                  onClick={() => setActiveTab("schools")}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-black transition-all flex items-center gap-2.5 ${activeTab === "schools" ? "bg-indigo-600 text-white shadow-[2px_2px_0px_#0f172a]" : "text-slate-600 hover:bg-slate-100"}`}
+                >
+                  <Building2 className="w-4 h-4 shrink-0" /> Schools Registry
+                </button>
+              )}
             </nav>
           </div>
         </aside>
 
         {/* ── Content column ── */}
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Mobile bottom tab bar */}
+          {/* Mobile bottom tab bar — fixed to bottom of screen */}
           <div
-            className="md:hidden bg-white border-b-2 border-slate-900 grid grid-cols-5 p-1 gap-1 sticky top-20 sm:top-24 z-30 shadow-sm"
+            className="md:hidden bg-white border-t-2 border-slate-900 grid grid-cols-5 p-1 gap-1 fixed bottom-0 left-0 right-0 z-30 shadow-[0_-2px_0_#0f172a] safe-area-pb"
             id="mobile-tab-nav"
           >
             {[
@@ -2850,10 +3146,7 @@ export default function App() {
                 id: "biometric",
                 icon: Fingerprint,
                 label: "Biometric",
-                show:
-                  isSchoolAdminOrHigher ||
-                  currentUser.role === "Teacher" ||
-                  currentUser.role === "School Admin",
+                show: false,
               },
               {
                 id: "fees",
@@ -3002,6 +3295,22 @@ export default function App() {
                 show:
                   isSchoolAdminOrHigher || currentUser.role === "School Admin",
               },
+              {
+                id: "boarding",
+                icon: Building2,
+                label: "Boarding",
+                show:
+                  isSchoolAdminOrHigher || currentUser.role === "School Admin",
+              },
+              {
+                id: "transport",
+                icon: Users,
+                label: "Transport",
+                show:
+                  isSchoolAdminOrHigher ||
+                  currentUser.role === "Teacher" ||
+                  currentUser.role === "School Admin",
+              },
             ]
               .filter((t) => t.show)
               .slice(0, 5)
@@ -3028,7 +3337,7 @@ export default function App() {
           </div>
 
           {/* Page content */}
-          <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
+          <div className="flex-1 p-3 sm:p-6 lg:p-8 space-y-6 pb-24 md:pb-8">
             {/* Parent / Student portal view — only on dashboard tab */}
             {(currentUser.role === "Parent" ||
               currentUser.role === "Student") &&
@@ -3109,6 +3418,18 @@ export default function App() {
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="w-full pl-10 pr-4 py-3 bg-slate-50 rounded-2xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 text-sm font-semibold transition-all"
                       />
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <label className="inline-flex items-center gap-2 text-sm text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={showOnlyMySchool}
+                          onChange={(e) => setShowOnlyMySchool(e.target.checked)}
+                          className="w-4 h-4"
+                        />
+                        <span className="font-black text-xs uppercase tracking-widest">Only my school</span>
+                      </label>
                     </div>
 
                     {/* Filter Row */}
@@ -3251,7 +3572,7 @@ export default function App() {
                             return totalStudents;
                           })()}
                         </b>{" "}
-                        of <b>{students.length}</b> enrolled scholars
+                        of <b>{studentsForView.length}</b> enrolled scholars
                       </span>
                       <button
                         onClick={() => {
@@ -4498,12 +4819,30 @@ export default function App() {
                 </div>
               )}
 
-            {/* 3. ATTENDANCE TRACKER PANEL */}
+            {/* 3. UNIFIED ATTENDANCE TRACKER - BIOMETRIC + STAFF + TIMETABLE */}
             {activeTab === "attendance" &&
               (isSchoolAdminOrHigher ||
                 currentUser.role === "Teacher" ||
-                currentUser.role === "Student" ||
                 currentUser.role === "School Admin") && (
+                <div className="p-4 sm:p-6" data-attendance-section>
+                  <UnifiedAttendanceModule
+                    students={studentsForView}
+                    accounts={visibleAccounts}
+                    currentUserRole={currentUser.role}
+                    currentUserCentralAccountId={currentUser.centralAccountId}
+                    attendanceRecords={attendance}
+                    setAttendanceRecords={setAttendance}
+                    staffAttendance={staffAttendanceForView}
+                    setStaffAttendance={setStaffAttendance}
+                    periods={periods}
+                    setPeriods={setPeriods}
+                  />
+                </div>
+              )}
+
+            {/* 3. STUDENT ATTENDANCE HISTORY */}
+            {activeTab === "attendance" &&
+              ["Student"].includes(currentUser.role) && (
                 <div className="space-y-6" id="attendance-view-panel">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
@@ -4853,19 +5192,23 @@ export default function App() {
                 </div>
               )}
 
-            {/* 3B. BIOMETRIC ATTENDANCE REGISTER */}
+            {/* 3B. BIOMETRIC ATTENDANCE REGISTER (Now Part of Unified Module) */}
             {activeTab === "biometric" &&
               (isSchoolAdminOrHigher ||
                 currentUser.role === "Teacher" ||
                 currentUser.role === "School Admin") && (
                 <div className="p-4 sm:p-6" data-biometric-section>
-                  <BiometricAttendance
+                  <UnifiedAttendanceModule
                     students={studentsForView}
                     accounts={visibleAccounts}
                     currentUserRole={currentUser.role}
-                    onStudentAttendanceUpdate={(studentId, status, notes) =>
-                      updateAttendanceStatus(studentId, status, notes)
-                    }
+                    currentUserCentralAccountId={currentUser.centralAccountId}
+                    attendanceRecords={attendance}
+                    setAttendanceRecords={setAttendance}
+                    staffAttendance={staffAttendanceForView}
+                    setStaffAttendance={setStaffAttendance}
+                    periods={periods}
+                    setPeriods={setPeriods}
                   />
                 </div>
               )}
@@ -4913,7 +5256,7 @@ export default function App() {
                             <option value="">
                               -- Choose Roster Student --
                             </option>
-                            {students.map((s) => (
+                            {studentsForView.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.name} ({s.gradeLevel})
                               </option>
@@ -5061,13 +5404,20 @@ export default function App() {
                                 <div className="flex items-center justify-between">
                                   <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-mono">
                                     {draftMode === "ai"
-                                      ? "✨ GEMINI AI 3.5 DRAFTED"
-                                      : "📝 FALLBACK TEMPLATE"}
+                                      ? "✨ GEMINI AI DRAFTED"
+                                      : "📝 TEMPLATE DRAFT"}
                                   </span>
                                   <span className="text-[9px] text-slate-400">
                                     Review & Edit text below
                                   </span>
                                 </div>
+
+                                {/* Quota / fallback warning */}
+                                {draftWarning && (
+                                  <div className="text-xs text-amber-700 font-semibold bg-amber-50 border border-amber-200 p-2.5 rounded-lg leading-relaxed">
+                                    ⚠️ {draftWarning}
+                                  </div>
+                                )}
 
                                 <div className="space-y-2">
                                   <input
@@ -5516,21 +5866,23 @@ export default function App() {
                                   <Users className="w-3.5 h-3.5" />
                                   Central School Account
                                 </label>
-                                {currentUser.role === "School Admin" ? (
-                                  <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 text-slate-700 text-[10px] font-semibold">
-                                    This account is automatically linked to your
-                                    school:{" "}
-                                    <strong>
-                                      {accounts.find(
-                                        (a) =>
-                                          a.id === currentUser.centralAccountId,
-                                      )?.name || "Assigned School"}
-                                    </strong>
+                                {/* School-level users (Administrator, School Admin, Teacher, etc.)
+                                    are always scoped to their own school — no selector needed */}
+                                {currentUser.role !== "Super Admin" ? (
+                                  <div className="rounded-xl bg-emerald-50 p-3 border border-emerald-200 text-emerald-800 text-[10px] font-semibold flex items-center gap-2">
+                                    <span className="w-2 h-2 bg-emerald-500 rounded-full shrink-0" />
+                                    <span>
+                                      This account will be automatically linked to{" "}
+                                      <strong>
+                                        {registeredSchools.find(s => s.id === ((currentUser as any).schoolId || currentUser.centralAccountId))?.name
+                                          || currentUser.name
+                                          || "your school"}
+                                      </strong>
+                                    </span>
                                   </div>
                                 ) : (
                                   <>
                                     <select
-                                      required
                                       value={newAccountForm.centralAccountId}
                                       onChange={(e) =>
                                         setNewAccountForm({
@@ -5541,29 +5893,17 @@ export default function App() {
                                       className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
                                     >
                                       <option value="">
-                                        -- Select owning school account --
+                                        -- Select school --
                                       </option>
-                                      {accounts
-                                        .filter((a) => a.role === "School")
-                                        .map((school) => (
-                                          <option
-                                            key={school.id}
-                                            value={school.id}
-                                          >
-                                            {school.name} ({school.email}) —{" "}
-                                            {schoolSubaccountMap[school.id]
-                                              ?.length || 0}{" "}
-                                            subaccounts
-                                          </option>
-                                        ))}
+                                      {registeredSchools.map((school) => (
+                                        <option key={school.id} value={school.id}>
+                                          {school.name} [{school.plan}]
+                                        </option>
+                                      ))}
                                     </select>
-                                    {accounts.filter((a) => a.role === "School")
-                                      .length === 0 && (
-                                      <p className="text-[9px] text-rose-600 font-semibold mt-2">
-                                        No school accounts exist yet. Create a
-                                        School account first before assigning
-                                        Parent, Student, Accountant, or School
-                                        Admin accounts.
+                                    {registeredSchools.length === 0 && (
+                                      <p className="text-[9px] text-amber-600 font-semibold mt-2">
+                                        No schools registered yet. Register a school first via the Schools Registry tab.
                                       </p>
                                     )}
                                   </>
@@ -5593,7 +5933,7 @@ export default function App() {
                                     <option value="">
                                       -- Select student record --
                                     </option>
-                                    {students.map((s) => (
+                                    {studentsForView.map((s) => (
                                       <option key={s.id} value={s.id}>
                                         {s.name} ({s.gradeLevel} — ID: {s.id})
                                       </option>
@@ -6003,7 +6343,7 @@ export default function App() {
                                             Linked Child
                                           </span>
                                           <span className="text-indigo-600 block truncate max-w-[130px]">
-                                            {students.find(
+                                            {studentsForView.find(
                                               (s) =>
                                                 s.id === acc.linkedStudentId,
                                             )?.name || "Unknown student"}
@@ -6023,7 +6363,8 @@ export default function App() {
                                         </div>
                                       )}
 
-                                    {acc.role === "School" && (
+                                    {/* Show subaccounts for accounts that are school admins/owners */}
+                                    {(acc.role === "School" || (registeredSchools.some(s => s.id === (acc as any).schoolId) && acc.role === "Administrator")) && (
                                       <div className="space-y-2 rounded-3xl bg-slate-50 p-3 border border-slate-200">
                                         <div className="flex items-center justify-between text-xs font-semibold text-slate-500 uppercase tracking-wider">
                                           <span>School Subaccounts</span>
@@ -6060,16 +6401,17 @@ export default function App() {
                                       </div>
                                     )}
 
-                                    {acc.centralAccountId && (
+                                    {(acc.centralAccountId || (acc as any).schoolId) && (
                                       <div className="flex items-center justify-between text-xs font-semibold">
                                         <span className="text-slate-400 font-mono text-[9px] uppercase tracking-wider">
-                                          School Owner
+                                          School
                                         </span>
                                         <span className="text-indigo-600 block truncate max-w-[130px]">
-                                          {accounts.find(
-                                            (s) =>
-                                              s.id === acc.centralAccountId,
-                                          )?.name || "Unknown school"}
+                                          {registeredSchools.find(s => s.id === ((acc as any).schoolId || acc.centralAccountId))?.name
+                                            || accounts.find(s => s.id === acc.centralAccountId)?.name
+                                            || (acc as any).schoolId
+                                            || acc.centralAccountId
+                                            || "—"}
                                         </span>
                                       </div>
                                     )}
@@ -7744,13 +8086,17 @@ export default function App() {
             {activeTab === "staff-attendance" &&
               (isSchoolAdminOrHigher ||
                 currentUser.role === "School Admin") && (
-                <StaffAttendanceRegister
+                <UnifiedAttendanceModule
+                  students={studentsForView}
                   accounts={visibleAccounts}
+                  currentUserRole={currentUser.role}
+                  currentUserCentralAccountId={currentUser.centralAccountId}
+                  attendanceRecords={attendance}
+                  setAttendanceRecords={setAttendance}
                   staffAttendance={staffAttendanceForView}
                   setStaffAttendance={setStaffAttendance}
-                  saveStaffAttendance={saveStaffAttendance}
-                  currentUserRole={currentUser.role}
-                  onLeaveDecision={handleLeaveDecision}
+                  periods={periods}
+                  setPeriods={setPeriods}
                 />
               )}
 
@@ -7767,7 +8113,7 @@ export default function App() {
                 />
               )}
 
-            {/* 8. CLASS TIMETABLE */}
+            {/* 8. CLASS TIMETABLE WITH ATTENDANCE */}
             {activeTab === "timetable" &&
               (isSchoolAdminOrHigher ||
                 currentUser.role === "Teacher" ||
@@ -7776,6 +8122,8 @@ export default function App() {
                 <TimetableModule
                   currentUserRole={currentUser.role}
                   currentUserCentralAccountId={currentUser.centralAccountId}
+                  students={studentsForView}
+                  attendanceRecords={attendance}
                 />
               )}
 
@@ -7952,6 +8300,33 @@ export default function App() {
             {activeTab === "dbviewer" && currentUser.role === "Super Admin" && (
               <DatabaseViewer />
             )}
+
+            {/* 19. SCHOOLS REGISTRY */}
+            {activeTab === "schools" && currentUser.role === "Super Admin" && (
+              <SchoolManager />
+            )}
+
+            {/* 20. BOARDING MODULE */}
+            {activeTab === "boarding" &&
+              (isSchoolAdminOrHigher || currentUser.role === "School Admin") && (
+                <BoardingModule
+                  students={studentsForView}
+                  currentUserRole={currentUser.role}
+                  currentUserName={currentUser.name}
+                />
+              )}
+
+            {/* 21. TRANSPORT MODULE */}
+            {activeTab === "transport" &&
+              (isSchoolAdminOrHigher ||
+                currentUser.role === "Teacher" ||
+                currentUser.role === "School Admin") && (
+                <TransportModule
+                  students={studentsForView}
+                  currentUserRole={currentUser.role}
+                  currentUserName={currentUser.name}
+                />
+              )}
           </div>
           {/* end page content */}
         </div>
@@ -8841,7 +9216,7 @@ export default function App() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 font-semibold font-mono">
-                          {students.map((s) => {
+                          {studentsForView.map((s) => {
                             const avg = calculateStudentAverage(s.id);
                             const ltr = getLetterGrade(avg);
                             return (
@@ -8979,7 +9354,7 @@ export default function App() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 font-semibold font-mono">
-                          {students.map((s) => {
+                          {studentsForView.map((s) => {
                             const total = s.totalFees ?? 0;
                             const paid = s.paidFees ?? 0;
                             const arrears = Math.max(0, total - paid);

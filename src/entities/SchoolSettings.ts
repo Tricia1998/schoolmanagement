@@ -1,12 +1,16 @@
-import { Entity, PrimaryColumn, Column } from 'typeorm';
+import { Entity, PrimaryColumn, Column, Index } from 'typeorm';
 
 /**
- * Generic key-value settings table for school-wide configuration.
- * e.g. key='term1_closing_date', value='2026-06-27'
- *      key='term1_opening_date', value='2026-08-19'
+ * Generic key-value settings table.
+ * Primary key is composite (schoolId + key) so multiple schools can
+ * each have their own settings without collisions.
  */
 @Entity('school_settings')
+@Index(['schoolId'])
 export class SchoolSettings {
+  @PrimaryColumn({ type: 'varchar', name: 'schoolid', length: 100 })
+  schoolId!: string;
+
   @PrimaryColumn({ type: 'varchar', length: 100 })
   key!: string;
 

@@ -1,9 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 
 @Entity('staff_attendance')
+@Index(['schoolId'])
 export class StaffAttendance {
   @PrimaryGeneratedColumn()
   id!: number;
+
+  @Column({ type: 'varchar', name: 'schoolid', length: 100, default: 'default' })
+  schoolId!: string;
 
   @Column({ type: 'varchar', length: 50 })
   employeeId!: string;
