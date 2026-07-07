@@ -11,33 +11,7 @@ export interface ECDItem {
   funFact?: string;
 }
 
-// ── Seed Data ──────────────────────────────────────────────────────────────
-const SEED_ITEMS: ECDItem[] = [
-  { id: 'ecd001', name: 'Lion', category: 'Animals', imageUrl: '🦁', description: 'A lion is a big cat that lives in Africa. Lions are called the king of the jungle!', funFact: 'Lions can sleep up to 20 hours a day!' },
-  { id: 'ecd002', name: 'Elephant', category: 'Animals', imageUrl: '🐘', description: 'An elephant is the largest land animal. It has a long trunk and big ears.', funFact: 'Elephants can remember things for many years!' },
-  { id: 'ecd003', name: 'Giraffe', category: 'Animals', imageUrl: '🦒', description: 'A giraffe is a very tall animal with a long neck. It eats leaves from tall trees.', funFact: 'Giraffes are the tallest animals in the world!' },
-  { id: 'ecd004', name: 'Zebra', category: 'Animals', imageUrl: '🦓', description: 'A zebra looks like a horse with black and white stripes.', funFact: 'Every zebra has a unique stripe pattern, like fingerprints!' },
-  { id: 'ecd005', name: 'Apple', category: 'Fruits', imageUrl: '🍎', description: 'An apple is a round, red fruit that is sweet and crunchy. Apples are very healthy!', funFact: 'There are more than 7,500 types of apples!' },
-  { id: 'ecd006', name: 'Banana', category: 'Fruits', imageUrl: '🍌', description: 'A banana is a long, yellow fruit. It is soft and sweet inside.', funFact: 'Bananas grow in bunches called hands!' },
-  { id: 'ecd007', name: 'Orange', category: 'Fruits', imageUrl: '🍊', description: 'An orange is a round, orange fruit. It is juicy and full of vitamin C.', funFact: 'Oranges can help you stay healthy and strong!' },
-  { id: 'ecd008', name: 'Watermelon', category: 'Fruits', imageUrl: '🍉', description: 'A watermelon is a big, green fruit with red, juicy inside. It has black seeds.', funFact: 'Watermelons are 92% water!' },
-  { id: 'ecd009', name: 'Carrot', category: 'Vegetables', imageUrl: '🥕', description: 'A carrot is a long, orange vegetable that grows underground. Carrots are crunchy!', funFact: 'Carrots help you see better in the dark!' },
-  { id: 'ecd010', name: 'Tomato', category: 'Vegetables', imageUrl: '🍅', description: 'A tomato is a round, red vegetable. It is juicy and used in many foods.', funFact: 'Tomatoes are actually fruits, not vegetables!' },
-  { id: 'ecd011', name: 'Red', category: 'Colors', imageUrl: '🔴', description: 'Red is a bright, warm color. Apples, roses, and fire trucks are red.', funFact: 'Red is often used for stop signs!' },
-  { id: 'ecd012', name: 'Blue', category: 'Colors', imageUrl: '🔵', description: 'Blue is a cool, calm color. The sky and ocean are blue.', funFact: 'Blue is the most popular favorite color in the world!' },
-  { id: 'ecd013', name: 'Yellow', category: 'Colors', imageUrl: '🟡', description: 'Yellow is a bright, happy color. The sun and bananas are yellow.', funFact: 'Yellow makes people feel cheerful and energetic!' },
-  { id: 'ecd014', name: 'Green', category: 'Colors', imageUrl: '🟢', description: 'Green is the color of grass and leaves. It reminds us of nature.', funFact: 'Green means go on traffic lights!' },
-  { id: 'ecd015', name: 'Circle', category: 'Shapes', imageUrl: '⭕', description: 'A circle is a round shape with no corners. Balls and wheels are circles.', funFact: 'A circle has no beginning and no end!' },
-  { id: 'ecd016', name: 'Square', category: 'Shapes', imageUrl: '🟦', description: 'A square has four equal sides and four corners. Windows are often square.', funFact: 'All sides of a square are the same length!' },
-  { id: 'ecd017', name: 'Triangle', category: 'Shapes', imageUrl: '🔺', description: 'A triangle has three sides and three corners. Pizza slices are triangles!', funFact: 'Triangles are very strong shapes used in buildings!' },
-  { id: 'ecd018', name: 'Star', category: 'Shapes', imageUrl: '⭐', description: 'A star has five points. Stars shine in the night sky.', funFact: 'Stars are actually giant balls of hot gas!' },
-  { id: 'ecd019', name: 'One', category: 'Numbers', imageUrl: '1️⃣', description: 'One is the first number. It means a single thing.', funFact: 'One is the smallest counting number!' },
-  { id: 'ecd020', name: 'Two', category: 'Numbers', imageUrl: '2️⃣', description: 'Two means a pair. You have two eyes, two ears, and two hands!', funFact: 'Two is the only even prime number!' },
-  { id: 'ecd021', name: 'Three', category: 'Numbers', imageUrl: '3️⃣', description: 'Three comes after two. A triangle has three sides.', funFact: 'Many fairy tales have three characters!' },
-  { id: 'ecd022', name: 'Ball', category: 'Objects', imageUrl: '⚽', description: 'A ball is round and you can play with it. You can kick, throw, or bounce a ball.', funFact: 'The oldest ball ever found is over 4,500 years old!' },
-  { id: 'ecd023', name: 'Book', category: 'Objects', imageUrl: '📚', description: 'A book has pages with words and pictures. Books help us learn and imagine.', funFact: 'Reading books makes your brain stronger!' },
-  { id: 'ecd024', name: 'Car', category: 'Objects', imageUrl: '🚗', description: 'A car has four wheels and takes people from place to place.', funFact: 'The first cars did not have steering wheels!' },
-];
+// No seeded ECD items — learning content is created by school staff.
 
 const CATEGORIES = ['All', 'Animals', 'Fruits', 'Vegetables', 'Colors', 'Shapes', 'Numbers', 'Letters', 'Objects'];
 const ITEM_CATEGORIES = ['Animals', 'Fruits', 'Vegetables', 'Colors', 'Shapes', 'Numbers', 'Letters', 'Objects'];
@@ -92,12 +66,11 @@ export default function ECDModule({ currentUserRole }: Props) {
         if (data.ecdItems && data.ecdItems.length > 0) {
           setItems(data.ecdItems);
         } else {
-          // Use seed data if no items in database
-          setItems(SEED_ITEMS);
+          setItems([]);
         }
       } catch (err) {
         console.error('Failed to load ECD items:', err);
-        setItems(SEED_ITEMS);
+        setItems([]);
       } finally {
         setIsLoading(false);
       }

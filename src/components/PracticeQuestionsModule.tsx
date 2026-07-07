@@ -16,87 +16,7 @@ export interface PracticeQuestion {
   createdAt: string;
 }
 
-// ── Seed Data ──────────────────────────────────────────────────────────────
-const SEED_QUESTIONS: PracticeQuestion[] = [
-  {
-    id: 'pq001',
-    subject: 'Mathematics',
-    topic: 'Quadratic Equations',
-    difficulty: 'Medium',
-    class: 'Form 3',
-    question: 'Solve for x: x² - 5x + 6 = 0',
-    options: ['x = 2 or x = 3', 'x = 1 or x = 6', 'x = -2 or x = -3', 'x = 0 or x = 5'],
-    correctAnswer: 'x = 2 or x = 3',
-    explanation: 'Factor the equation: (x - 2)(x - 3) = 0, therefore x = 2 or x = 3',
-    createdBy: 'Dr. Kamau',
-    createdAt: '2026-05-20'
-  },
-  {
-    id: 'pq002',
-    subject: 'Science',
-    topic: 'Photosynthesis',
-    difficulty: 'Easy',
-    class: 'Form 2',
-    question: 'What is the main product of photosynthesis?',
-    options: ['Oxygen', 'Carbon dioxide', 'Glucose', 'Water'],
-    correctAnswer: 'Glucose',
-    explanation: 'Plants produce glucose (sugar) as the main product, with oxygen as a byproduct.',
-    createdBy: 'Ms. Wanjiru',
-    createdAt: '2026-05-18'
-  },
-  {
-    id: 'pq003',
-    subject: 'Mathematics',
-    topic: 'Trigonometry',
-    difficulty: 'Hard',
-    class: 'Form 4',
-    question: 'If sin θ = 3/5 and θ is acute, find cos θ',
-    options: ['4/5', '3/4', '5/3', '5/4'],
-    correctAnswer: '4/5',
-    explanation: 'Using Pythagoras: cos²θ = 1 - sin²θ = 1 - 9/25 = 16/25, so cos θ = 4/5',
-    createdBy: 'Dr. Kamau',
-    createdAt: '2026-05-15'
-  },
-  {
-    id: 'pq004',
-    subject: 'English',
-    topic: 'Grammar',
-    difficulty: 'Easy',
-    class: 'Form 1',
-    question: 'Identify the verb in: "The students study hard every day."',
-    options: ['students', 'study', 'hard', 'every'],
-    correctAnswer: 'study',
-    explanation: 'Study is the action word (verb) in this sentence.',
-    createdBy: 'Mr. Omondi',
-    createdAt: '2026-05-12'
-  },
-  {
-    id: 'pq005',
-    subject: 'Kiswahili',
-    topic: 'Sarufi',
-    difficulty: 'Medium',
-    class: 'Form 2',
-    question: 'Ainisha neno "mtoto" kwa wingi',
-    options: ['watoto', 'mitoto', 'matoto', 'vitoto'],
-    correctAnswer: 'watoto',
-    explanation: 'Neno "mtoto" ni nomino ya ngeli ya M-WA, kwa hivyo wingi wake ni "watoto"',
-    createdBy: 'Ms. Akinyi',
-    createdAt: '2026-05-10'
-  },
-  {
-    id: 'pq006',
-    subject: 'Science',
-    topic: 'Electricity',
-    difficulty: 'Medium',
-    class: 'Form 3',
-    question: 'Calculate the resistance if V = 12V and I = 3A',
-    options: ['4Ω', '9Ω', '36Ω', '15Ω'],
-    correctAnswer: '4Ω',
-    explanation: 'Using Ohm\'s Law: R = V/I = 12/3 = 4Ω',
-    createdBy: 'Dr. Njoroge',
-    createdAt: '2026-05-08'
-  }
-];
+// No seeded practice questions — exercises should be added by educators.
 
 const SUBJECTS = ['All', 'Mathematics', 'Science', 'English', 'Kiswahili', 'History', 'Geography', 'Computer Studies', 'Agriculture'];
 const CLASSES = ['All', 'Form 1', 'Form 2', 'Form 3', 'Form 4', 'Grade 8', 'Grade 9'];
@@ -108,7 +28,7 @@ interface Props {
 }
 
 export default function PracticeQuestionsModule({ currentUserRole, currentUserName }: Props) {
-  const [questions, setQuestions] = useState<PracticeQuestion[]>(SEED_QUESTIONS);
+  const [questions, setQuestions] = useState<PracticeQuestion[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('All');
   const [classFilter, setClassFilter] = useState('All');

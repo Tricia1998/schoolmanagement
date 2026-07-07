@@ -17,17 +17,7 @@ export interface PastPaper {
   downloads: number;
 }
 
-// ── Seed Data ──────────────────────────────────────────────────────────────
-const SEED_PAPERS: PastPaper[] = [
-  { id: 'pp001', title: 'KCSE Mathematics Paper 1 2025', subject: 'Mathematics', examType: 'KCSE', year: 2025, class: 'Form 4', uploadedBy: 'Dr. Kamau', uploadedAt: '2026-01-15', fileUrl: '#', fileSize: 2.4, downloads: 145 },
-  { id: 'pp002', title: 'KCSE Mathematics Paper 2 2025', subject: 'Mathematics', examType: 'KCSE', year: 2025, class: 'Form 4', uploadedBy: 'Dr. Kamau', uploadedAt: '2026-01-15', fileUrl: '#', fileSize: 2.8, downloads: 132 },
-  { id: 'pp003', title: 'KCSE Biology Paper 1 2025', subject: 'Science', examType: 'KCSE', year: 2025, class: 'Form 4', uploadedBy: 'Ms. Wanjiru', uploadedAt: '2026-01-20', fileUrl: '#', fileSize: 3.1, downloads: 98 },
-  { id: 'pp004', title: 'Form 3 End Term 1 Mathematics 2026', subject: 'Mathematics', examType: 'End Term', year: 2026, term: 'Term 1', class: 'Form 3', uploadedBy: 'Dr. Kamau', uploadedAt: '2026-04-10', fileUrl: '#', fileSize: 1.8, downloads: 67 },
-  { id: 'pp005', title: 'KCSE English Paper 1 2024', subject: 'English', examType: 'KCSE', year: 2024, class: 'Form 4', uploadedBy: 'Mr. Omondi', uploadedAt: '2026-02-05', fileUrl: '#', fileSize: 2.2, downloads: 156 },
-  { id: 'pp006', title: 'Form 2 Mid Term Kiswahili 2026', subject: 'Kiswahili', examType: 'Mid Term', year: 2026, term: 'Term 2', class: 'Form 2', uploadedBy: 'Ms. Akinyi', uploadedAt: '2026-05-12', fileUrl: '#', fileSize: 1.5, downloads: 43 },
-  { id: 'pp007', title: 'KCSE Chemistry Paper 2 2025', subject: 'Science', examType: 'KCSE', year: 2025, class: 'Form 4', uploadedBy: 'Dr. Njoroge', uploadedAt: '2026-01-18', fileUrl: '#', fileSize: 2.9, downloads: 89 },
-  { id: 'pp008', title: 'Form 1 CAT 1 Mathematics 2026', subject: 'Mathematics', examType: 'CAT', year: 2026, term: 'Term 2', class: 'Form 1', uploadedBy: 'Dr. Kamau', uploadedAt: '2026-05-20', fileUrl: '#', fileSize: 0.8, downloads: 52 },
-];
+// No seeded past papers — materials must be uploaded by administrators.
 
 const SUBJECTS = ['All', 'Mathematics', 'Science', 'English', 'Kiswahili', 'History', 'Geography', 'Computer Studies', 'Agriculture'];
 const CLASSES = ['All', 'Form 1', 'Form 2', 'Form 3', 'Form 4', 'Grade 8', 'Grade 9'];
@@ -64,11 +54,10 @@ export default function PastPapersModule({ currentUserRole, currentUserName }: P
         if (Array.isArray(data.pastPapers) && data.pastPapers.length > 0) {
           setPapers(data.pastPapers);
         } else {
-          // Show seed data only when DB is empty
-          setPapers(SEED_PAPERS);
+          setPapers([]);
         }
       })
-      .catch(() => setPapers(SEED_PAPERS))
+      .catch(() => setPapers([]))
       .finally(() => setLoading(false));
   }, []);
 

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Plus, Trash2, Clock, BookOpen, RefreshCw } from 'lucide-react';
+import { Calendar, Plus, Trash2, Clock, BookOpen, RefreshCw, UserCheck, Users } from 'lucide-react';
+import { AttendanceRecord, Student } from '../types';
 
 export type Day = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
-export type Period = { id: string; day: Day; period: number; subject: string; teacher: string; room: string; startTime: string; endTime: string; gradeLevel: string; };
+export type Period = { id: string; day: Day; period: number; subject: string; teacher: string; room: string; startTime: string; endTime: string; gradeLevel: string; centralAccountId?: string };
 
 const DAYS: Day[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const PERIODS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -31,36 +32,40 @@ const SUBJECT_COLORS: Record<string, string> = {
   'Home Science': 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300',
 };
 
-const INITIAL_PERIODS: Period[] = [
-  { id: 'p001', day: 'Monday', period: 1, subject: 'Mathematics', teacher: 'Mr. Osei', room: 'Room 101', startTime: '07:00', endTime: '07:45', gradeLevel: 'Form 3' },
-  { id: 'p002', day: 'Monday', period: 2, subject: 'English', teacher: 'Ms. Achieng', room: 'Room 102', startTime: '07:45', endTime: '08:30', gradeLevel: 'Form 3' },
-  { id: 'p003', day: 'Monday', period: 3, subject: 'Science', teacher: 'Mr. Mutua', room: 'Lab 1', startTime: '08:30', endTime: '09:15', gradeLevel: 'Form 3' },
-  { id: 'p004', day: 'Monday', period: 5, subject: 'History', teacher: 'Ms. Banda', room: 'Room 103', startTime: '10:30', endTime: '11:15', gradeLevel: 'Form 3' },
-  { id: 'p005', day: 'Tuesday', period: 1, subject: 'Kiswahili', teacher: 'Mr. Kamau', room: 'Room 104', startTime: '07:00', endTime: '07:45', gradeLevel: 'Form 3' },
-  { id: 'p006', day: 'Tuesday', period: 2, subject: 'Mathematics', teacher: 'Mr. Osei', room: 'Room 101', startTime: '07:45', endTime: '08:30', gradeLevel: 'Form 3' },
-  { id: 'p007', day: 'Tuesday', period: 4, subject: 'Geography', teacher: 'Ms. Nkosi', room: 'Room 105', startTime: '09:15', endTime: '10:00', gradeLevel: 'Form 3' },
-  { id: 'p008', day: 'Wednesday', period: 1, subject: 'Science', teacher: 'Mr. Mutua', room: 'Lab 1', startTime: '07:00', endTime: '07:45', gradeLevel: 'Form 3' },
-  { id: 'p009', day: 'Wednesday', period: 3, subject: 'Computer Studies', teacher: 'Ms. Diallo', room: 'ICT Lab', startTime: '08:30', endTime: '09:15', gradeLevel: 'Form 3' },
-  { id: 'p010', day: 'Thursday', period: 2, subject: 'Agriculture', teacher: 'Mr. Mensah', room: 'Farm Block', startTime: '07:45', endTime: '08:30', gradeLevel: 'Form 3' },
-  { id: 'p011', day: 'Thursday', period: 5, subject: 'Physical Education', teacher: 'Mr. Adeyemi', room: 'Sports Field', startTime: '10:30', endTime: '11:15', gradeLevel: 'Form 3' },
-  { id: 'p012', day: 'Friday', period: 1, subject: 'Religious Studies', teacher: 'Rev. Asante', room: 'Room 106', startTime: '07:00', endTime: '07:45', gradeLevel: 'Form 3' },
-  { id: 'p013', day: 'Friday', period: 3, subject: 'Art & Design', teacher: 'Ms. Owusu', room: 'Art Room', startTime: '08:30', endTime: '09:15', gradeLevel: 'Form 3' },
-];
+interface Props { 
+  currentUserRole: string; 
+  currentUserCentralAccountId?: string;
+  students?: Student[];
+  attendanceRecords?: AttendanceRecord[];
+}
 
-interface Props { currentUserRole: string; }
-
-export default function TimetableModule({ currentUserRole }: Props) {
+export default function TimetableModule({ currentUserRole, currentUserCentralAccountId, students = [], attendanceRecords = [] }: Props) {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [loading, setLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle'|'saving'|'saved'|'error'>('idle');
   const [selectedGrade, setSelectedGrade] = useState('Form 1');
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
   const [isAdding, setIsAdding] = useState(false);
   const [form, setForm] = useState({ day: 'Monday' as Day, period: 1, subject: 'Mathematics', teacher: '', room: '', gradeLevel: 'Form 1' });
 
-  const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator';
-  const filtered = periods.filter(p => p.gradeLevel === selectedGrade);
+  // Allow School Admin to edit timetables for their school
+  const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator' || currentUserRole === 'School Admin';
+  const isSchoolScoped = !!currentUserCentralAccountId && currentUserRole !== 'Super Admin' && currentUserRole !== 'Administrator';
+  const visiblePeriods = isSchoolScoped
+    ? periods.filter(p => !p.centralAccountId || p.centralAccountId === currentUserCentralAccountId)
+    : periods;
+  const filtered = visiblePeriods.filter(p => p.gradeLevel === selectedGrade);
 
   const getCell = (day: Day, period: number) => filtered.find(p => p.day === day && p.period === period);
+
+  // Get attendance stats for a period
+  const getPeriodAttendance = (periodId: string) => {
+    const gradeStudents = students.filter(s => s.gradeLevel === selectedGrade);
+    const dayAttendance = attendanceRecords.filter(r => r.date === selectedDate && gradeStudents.find(s => s.id === r.studentId));
+    const present = dayAttendance.filter(a => a.status === 'Present').length;
+    const absent = dayAttendance.filter(a => a.status === 'Absent').length;
+    return { present, absent, total: gradeStudents.length };
+  };
 
   // ── Load from server on mount ─────────────────────────────────────────────
   useEffect(() => {
@@ -68,25 +73,14 @@ export default function TimetableModule({ currentUserRole }: Props) {
       .then(r => r.json())
       .then(data => {
         if (Array.isArray(data.timetablePeriods) && data.timetablePeriods.length > 0) {
-          // DB has data — use it and auto-select the first grade that has periods
           setPeriods(data.timetablePeriods);
           const firstGrade = data.timetablePeriods[0]?.gradeLevel;
           if (firstGrade) setSelectedGrade(firstGrade);
         } else {
-          // DB is empty — seed with initial data AND save each to DB
-          setPeriods(INITIAL_PERIODS);
-          const firstGrade = INITIAL_PERIODS[0]?.gradeLevel;
-          if (firstGrade) setSelectedGrade(firstGrade);
-          INITIAL_PERIODS.forEach(p => {
-            fetch('/api/timetable-periods', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(p),
-            }).catch(err => console.error('Timetable seed save error:', err));
-          });
+          setPeriods([]);
         }
       })
-      .catch(() => setPeriods(INITIAL_PERIODS))
+      .catch(() => setPeriods([]))
       .finally(() => setLoading(false));
   }, []);
 
@@ -120,7 +114,13 @@ export default function TimetableModule({ currentUserRole }: Props) {
     const conflict = filtered.find(p => p.day === form.day && p.period === form.period);
     if (conflict) { alert(`${form.day} Period ${form.period} is already occupied by ${conflict.subject}.`); return; }
     const times = PERIOD_TIMES[form.period].split('–');
-    const newP: Period = { id: 'p' + Date.now(), ...form, startTime: times[0], endTime: times[1] };
+    const newP: Period = {
+      id: 'p' + Date.now(),
+      ...form,
+      startTime: times[0],
+      endTime: times[1],
+      centralAccountId: isSchoolScoped ? currentUserCentralAccountId : undefined,
+    };
     setPeriods(prev => [...prev, newP]);
     savePeriod(newP);
     setIsAdding(false);
@@ -140,7 +140,7 @@ export default function TimetableModule({ currentUserRole }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-black tracking-tight text-slate-900">Class Timetable</h2>
-          <p className="text-slate-500 mt-1">Weekly period schedule — saved to MySQL database.</p>
+          <p className="text-slate-500 mt-1">Weekly period schedule with real-time attendance tracking.</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {/* DB save status */}
@@ -162,6 +162,12 @@ export default function TimetableModule({ currentUserRole }: Props) {
           {saveStatus === 'error' && (
             <span className="text-xs font-black text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl">⚠ Save failed</span>
           )}
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={e => setSelectedDate(e.target.value)}
+            className="border-2 border-slate-900 rounded-xl px-3 py-2 text-sm font-bold bg-white shadow-[2px_2px_0px_#0f172a]"
+          />
           <select value={selectedGrade} onChange={e => setSelectedGrade(e.target.value)}
             className="border-2 border-slate-900 rounded-xl px-3 py-2 text-sm font-black bg-white shadow-[2px_2px_0px_#0f172a] cursor-pointer">
             {GRADE_LEVELS.map(g => {
@@ -278,13 +284,20 @@ export default function TimetableModule({ currentUserRole }: Props) {
                   {DAYS.map(day => {
                     const cell = getCell(day, period);
                     const colorClass = cell ? (SUBJECT_COLORS[cell.subject] || 'bg-slate-100 text-slate-700 border-slate-300') : '';
+                    const attendance = cell ? getPeriodAttendance(cell.id) : null;
                     return (
                       <td key={day} className="px-2 py-2 border-l border-slate-100 align-top">
                         {cell ? (
-                          <div className={`rounded-xl border px-2.5 py-2 text-xs space-y-0.5 relative group ${colorClass}`}>
+                          <div className={`rounded-xl border px-2.5 py-2 text-xs space-y-1 relative group ${colorClass}`}>
                             <div className="font-black leading-tight">{cell.subject}</div>
                             <div className="text-[10px] opacity-70 font-semibold">{cell.teacher}</div>
                             <div className="text-[10px] opacity-60 font-mono">{cell.room}</div>
+                            {attendance && attendance.total > 0 && (
+                              <div className="pt-1 border-t border-current border-opacity-20 flex items-center gap-1">
+                                <UserCheck className="w-2.5 h-2.5" />
+                                <span className="text-[10px] font-black">{attendance.present}/{attendance.total}</span>
+                              </div>
+                            )}
                             {canEdit && (
                               <button onClick={() => handleDelete(cell.id)}
                                 className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center">

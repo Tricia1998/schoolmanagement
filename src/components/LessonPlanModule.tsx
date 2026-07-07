@@ -21,53 +21,7 @@ export interface LessonPlan {
   isAIGenerated: boolean;
 }
 
-// ── Seed Data ──────────────────────────────────────────────────────────────
-const SEED_PLANS: LessonPlan[] = [
-  {
-    id: 'lp001',
-    title: 'Introduction to Quadratic Equations',
-    subject: 'Mathematics',
-    class: 'Form 3',
-    topic: 'Quadratic Equations',
-    duration: 80,
-    objectives: [
-      'Define quadratic equations',
-      'Identify coefficients a, b, and c',
-      'Solve simple quadratic equations by factorization'
-    ],
-    materials: ['Textbooks', 'Whiteboard', 'Markers', 'Graph paper', 'Calculator'],
-    introduction: 'Begin by reviewing linear equations. Ask students to recall the general form ax + b = 0. Introduce the concept that quadratic equations have x² as the highest power.',
-    mainActivity: 'Present the general form ax² + bx + c = 0. Work through 3 examples on the board showing factorization method. Students work in pairs on 5 practice problems. Circulate to provide support.',
-    conclusion: 'Recap the key steps in factorization. Ask volunteers to solve one problem on the board. Address common mistakes observed during practice.',
-    assessment: 'Exit ticket: Solve 2 quadratic equations using factorization method.',
-    homework: 'Textbook page 145, questions 1-10 (even numbers only)',
-    createdBy: 'Dr. Kamau',
-    createdAt: '2026-05-15',
-    isAIGenerated: false
-  },
-  {
-    id: 'lp002',
-    title: 'Photosynthesis Process',
-    subject: 'Science',
-    class: 'Form 2',
-    topic: 'Photosynthesis',
-    duration: 60,
-    objectives: [
-      'Explain the process of photosynthesis',
-      'Identify the raw materials and products',
-      'Describe the role of chlorophyll'
-    ],
-    materials: ['Plant specimens', 'Microscope', 'Slides', 'Projector', 'Diagram charts'],
-    introduction: 'Show a green leaf and ask: How do plants make their own food? Discuss student responses and introduce the term photosynthesis.',
-    mainActivity: 'Present the photosynthesis equation: 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂. Explain each component. Show microscope slides of leaf cross-sections highlighting chloroplasts. Students draw and label the process.',
-    conclusion: 'Quick quiz using Kahoot on photosynthesis facts. Review the importance of photosynthesis for life on Earth.',
-    assessment: 'Students complete a diagram labeling activity and answer 5 short questions.',
-    homework: 'Research and write a short paragraph on how deforestation affects photosynthesis globally.',
-    createdBy: 'Ms. Wanjiru',
-    createdAt: '2026-05-18',
-    isAIGenerated: false
-  },
-];
+// No seeded lesson plans — content is created through the platform.
 
 const SUBJECTS = ['Mathematics', 'Science', 'English', 'Kiswahili', 'History', 'Geography', 'Computer Studies', 'Agriculture'];
 const CLASSES = ['Form 1', 'Form 2', 'Form 3', 'Form 4', 'Grade 8', 'Grade 9'];
@@ -76,7 +30,7 @@ const CLASSES = ['Form 1', 'Form 2', 'Form 3', 'Form 4', 'Grade 8', 'Grade 9'];
 interface Props { currentUserRole: string; currentUserName: string; }
 
 export default function LessonPlanModule({ currentUserRole, currentUserName }: Props) {
-  const [plans, setPlans] = useState<LessonPlan[]>(SEED_PLANS);
+  const [plans, setPlans] = useState<LessonPlan[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<LessonPlan | null>(null);
   const [aiForm, setAiForm] = useState({

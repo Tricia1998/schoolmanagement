@@ -1,6 +1,21 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
+/* ── Custom breakpoint: xs (480px) ── */
+@theme {
+  --breakpoint-xs: 480px;
+}
+
+/* ── Safe area bottom padding (iOS notch / Android nav bar) ── */
+@utility safe-area-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* ── Prevent content scroll when mobile sidebar is open ── */
+.sidebar-open {
+  overflow: hidden;
+}
+
 :root {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", sans-serif;

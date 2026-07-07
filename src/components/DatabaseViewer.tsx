@@ -29,6 +29,7 @@ const TABLES: TableDef[] = [
   { key: 'lesson_plans',         label: 'Lesson Plans',          endpoint: '/api/db-view/lesson_plans',         icon: '📋' },
   { key: 'notifications',        label: 'Notification Logs',     endpoint: '/api/db-view/notifications',        icon: '🔔' },
   { key: 'assets',               label: 'Assets',                endpoint: '/api/db-view/assets',               icon: '🗄️' },
+  { key: 'schools',              label: 'Registered Schools',    endpoint: '/api/db-view/schools',              icon: '🏫' },
 ];
 
 const PAGE_SIZE = 20;

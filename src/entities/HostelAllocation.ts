@@ -1,9 +1,13 @@
-import { Entity, PrimaryColumn, Column } from 'typeorm';
+import { Entity, PrimaryColumn, Column, Index } from 'typeorm';
 
 @Entity('hostel_allocations')
+@Index(['schoolId'])
 export class HostelAllocation {
   @PrimaryColumn({ type: 'varchar', length: 100 })
   id!: string;
+
+  @Column({ type: 'varchar', name: 'schoolid', length: 100, default: 'default' })
+  schoolId!: string;
 
   @Column({ type: 'varchar', length: 50 })
   studentId!: string;
@@ -11,31 +15,26 @@ export class HostelAllocation {
   @Column({ type: 'varchar', length: 200 })
   studentName!: string;
 
-  /** Hostel building name e.g. "Block A", "Girls' Hostel" */
   @Column({ type: 'varchar', length: 100 })
   hostelName!: string;
 
-  /** Room number / identifier */
   @Column({ type: 'varchar', length: 50 })
   roomNumber!: string;
 
-  /** Bed slot: A, B, C, D */
   @Column({ type: 'varchar', length: 10, nullable: true })
   bedSlot?: string;
 
-  /** Term: Term 1 | Term 2 | Term 3 */
   @Column({ type: 'varchar', length: 20 })
   term!: string;
 
   @Column({ type: 'int' })
   year!: number;
 
-  /** Monthly/term fee */
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   fee!: number;
 
   @Column({ type: 'varchar', length: 20, default: 'Active' })
-  status!: string; // Active | Suspended | Vacated
+  status!: string;
 
   @Column({ type: 'text', nullable: true })
   notes?: string;

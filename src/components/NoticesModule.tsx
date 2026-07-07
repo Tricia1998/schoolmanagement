@@ -43,26 +43,7 @@ const PRIORITY_STYLES: Record<NoticePriority, string> = {
   Urgent: 'bg-red-50 border-red-400',
 };
 
-const SEED_NOTICES: Notice[] = [
-  { id: 'n001', title: 'End of Term 1 Examinations', body: 'All students are reminded that End of Term 1 examinations begin on Monday 9th June 2026. Students must report by 7:00 AM. No student will be allowed into the examination room after 7:15 AM. Bring your student ID and stationery.', category: 'Exam', priority: 'Urgent', author: 'Dr. Helena Vance', date: '2026-05-28', expiryDate: '2026-06-09', pinned: true, targetAudience: 'All' },
-  { id: 'n002', title: 'School Fees Deadline — Term 1', body: 'Parents and guardians are reminded that all outstanding Term 1 school fees must be cleared by 30th May 2026. Students with unpaid fees will not be allowed to sit for end-of-term examinations. Please visit the bursar\'s office for payment arrangements.', category: 'Fee', priority: 'Important', author: 'Bursar Office', date: '2026-05-20', expiryDate: '2026-05-30', pinned: true, targetAudience: 'Parents' },
-  { id: 'n003', title: 'Inter-School Athletics Competition', body: 'Our school will be hosting the Regional Inter-School Athletics Competition on Saturday 7th June 2026. All students participating must submit their consent forms to the PE department by Friday 31st May. Parents are welcome to attend and cheer our athletes.', category: 'Sports', priority: 'Normal', author: 'Mr. Adeyemi (PE Dept)', date: '2026-05-22', pinned: false, targetAudience: 'All' },
-  { id: 'n004', title: 'Malaria Prevention Campaign', body: 'In partnership with the County Health Department, the school will conduct a malaria awareness and prevention campaign on Wednesday 4th June. All students will receive free mosquito nets. Parents are encouraged to ensure their children sleep under treated nets.', category: 'Health', priority: 'Important', author: 'School Nurse', date: '2026-05-25', pinned: false, targetAudience: 'All' },
-  { id: 'n005', title: 'Madaraka Day Public Holiday', body: 'Please note that Monday 1st June 2026 is a public holiday in observance of Madaraka Day. The school will be closed. Normal classes resume on Tuesday 2nd June 2026.', category: 'Holiday', priority: 'Normal', author: 'Administration', date: '2026-05-26', pinned: false, targetAudience: 'All' },
-];
-
-const SEED_EVENTS: TermEvent[] = [
-  { id: 'ev001', title: 'Term 1 Begins', date: '2026-01-06', type: 'Other', description: 'First day of Term 1, 2026' },
-  { id: 'ev002', title: 'Mid-Term Break', date: '2026-03-14', endDate: '2026-03-22', type: 'Holiday', description: 'Mid-term holiday for all students' },
-  { id: 'ev003', title: 'Madaraka Day', date: '2026-06-01', type: 'Holiday', description: 'National public holiday' },
-  { id: 'ev004', title: 'End of Term Exams Begin', date: '2026-06-09', endDate: '2026-06-20', type: 'Exam', description: 'End of Term 1 examinations' },
-  { id: 'ev005', title: 'Term 1 Ends', date: '2026-06-26', type: 'Other', description: 'Last day of Term 1' },
-  { id: 'ev006', title: 'Term 2 Begins', date: '2026-07-14', type: 'Other', description: 'First day of Term 2' },
-  { id: 'ev007', title: 'Sports Day', date: '2026-07-25', type: 'Sports', description: 'Annual inter-house sports competition' },
-  { id: 'ev008', title: 'Parents Meeting', date: '2026-08-08', type: 'Meeting', description: 'Term 2 parents-teachers meeting' },
-  { id: 'ev009', title: 'Mock Examinations', date: '2026-09-07', endDate: '2026-09-18', type: 'Exam', description: 'Form 4 mock examinations' },
-  { id: 'ev010', title: 'Term 2 Ends', date: '2026-10-02', type: 'Other', description: 'Last day of Term 2' },
-];
+// No seeded notices or calendar events. Notices and events are created by administrators.
 
 const EVENT_COLORS: Record<TermEvent['type'], string> = {
   Holiday: 'bg-amber-500',
@@ -81,7 +62,7 @@ interface Props { currentUserRole: string; currentUserName: string; }
 
 export default function NoticesModule({ currentUserRole, currentUserName }: Props) {
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [events,  setEvents]  = useState<TermEvent[]>(SEED_EVENTS);
+  const [events,  setEvents]  = useState<TermEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeView, setActiveView] = useState<'notices' | 'calendar'>('notices');
   const [filterCategory, setFilterCategory] = useState<NoticeCategory | 'All'>('All');
@@ -89,7 +70,7 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [form, setForm] = useState({ title: '', body: '', category: 'General' as NoticeCategory, priority: 'Normal' as NoticePriority, expiryDate: '', targetAudience: 'All' as Notice['targetAudience'] });
 
-  const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator';
+  const canEdit = currentUserRole === 'Super Admin' || currentUserRole === 'Administrator' || currentUserRole === 'School Admin';
 
   // ── Load notices from DB on mount ─────────────────────────────────────────
   useEffect(() => {
@@ -112,12 +93,10 @@ export default function NoticesModule({ currentUserRole, currentUserName }: Prop
           }));
           setNotices(loaded);
         } else {
-          // Seed with initial notices AND save them to DB
-          setNotices(SEED_NOTICES);
-          SEED_NOTICES.forEach(n => saveNoticeToDb(n));
+          setNotices([]);
         }
       })
-      .catch(() => setNotices(SEED_NOTICES))
+      .catch(() => setNotices([]))
       .finally(() => setLoading(false));
   }, []);
 

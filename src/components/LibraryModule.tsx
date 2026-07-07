@@ -23,6 +23,7 @@ export interface LibraryBook {
   publisher: string;
   year: number;
   location: string;
+  centralAccountId?: string;
   digitalFile?: DigitalFile;   // soft-copy attachment
   description?: string;
 }
@@ -39,30 +40,10 @@ export interface BorrowRecord {
 }
 
 // ── Seed data ──────────────────────────────────────────────────────────────
-const SEED_BOOKS: LibraryBook[] = [
-  { id: 'bk001', title: 'New General Mathematics Form 3', author: 'J.B. Channon', isbn: '978-0-582-60338-3', subject: 'Mathematics', copies: 30, availableCopies: 18, publisher: 'Longman', year: 2018, location: 'Shelf A1', description: 'Comprehensive secondary mathematics covering algebra, geometry and statistics.' },
-  { id: 'bk002', title: 'Comprehensive Biology', author: 'E.O. Eze', isbn: '978-978-175-000-1', subject: 'Science', copies: 25, availableCopies: 12, publisher: 'A-Johnson', year: 2020, location: 'Shelf B2', description: 'Full biology curriculum for secondary school students.' },
-  { id: 'bk003', title: 'Longman English Grammar', author: 'L.G. Alexander', isbn: '978-0-582-55892-6', subject: 'English', copies: 40, availableCopies: 30, publisher: 'Longman', year: 2019, location: 'Shelf C1' },
-  { id: 'bk004', title: 'History of East Africa', author: 'B.A. Ogot', isbn: '978-9966-46-000-2', subject: 'History', copies: 20, availableCopies: 15, publisher: 'EAEP', year: 2017, location: 'Shelf D3' },
-  { id: 'bk005', title: 'Kiswahili Fasaha', author: 'M.A. Mohamed', isbn: '978-9966-25-000-5', subject: 'Kiswahili', copies: 35, availableCopies: 22, publisher: 'Oxford', year: 2021, location: 'Shelf E1' },
-  { id: 'bk006', title: 'Certificate Geography', author: 'P.O. Ochieng', isbn: '978-9966-46-001-9', subject: 'Geography', copies: 22, availableCopies: 10, publisher: 'EAEP', year: 2019, location: 'Shelf D1' },
-  { id: 'bk007', title: 'Computer Studies for Secondary', author: 'J. Kamau', isbn: '978-9966-25-002-9', subject: 'Computer Studies', copies: 15, availableCopies: 8, publisher: 'Oxford', year: 2022, location: 'Shelf F2' },
-  { id: 'bk008', title: 'Practical Agriculture', author: 'S.N. Mwangi', isbn: '978-9966-46-003-3', subject: 'Agriculture', copies: 18, availableCopies: 14, publisher: 'EAEP', year: 2020, location: 'Shelf G1' },
-  { id: 'bk009', title: 'Things Fall Apart', author: 'Chinua Achebe', isbn: '978-0-385-47454-2', subject: 'Literature', copies: 25, availableCopies: 20, publisher: 'Heinemann', year: 1958, location: 'Shelf C3', description: 'Classic African novel set in pre-colonial Igbo society.' },
-  { id: 'bk010', title: "Weep Not, Child", author: "Ngũgĩ wa Thiong'o", isbn: '978-0-14-118716-5', subject: 'Literature', copies: 20, availableCopies: 16, publisher: 'Penguin', year: 1964, location: 'Shelf C4', description: 'First East African novel published in English.' },
-];
-
-const today = '2026-05-29';
-const SEED_BORROWS: BorrowRecord[] = [
-  { id: 'br001', bookId: 'bk001', studentId: 'std001', borrowDate: '2026-05-10', dueDate: '2026-05-24', status: 'Overdue', fine: 50 },
-  { id: 'br002', bookId: 'bk003', studentId: 'std002', borrowDate: '2026-05-20', dueDate: '2026-06-03', status: 'Borrowed', fine: 0 },
-  { id: 'br003', bookId: 'bk005', studentId: 'std003', borrowDate: '2026-05-15', dueDate: '2026-05-29', status: 'Borrowed', fine: 0 },
-  { id: 'br004', bookId: 'bk002', studentId: 'std004', borrowDate: '2026-05-01', dueDate: '2026-05-15', returnDate: '2026-05-14', status: 'Returned', fine: 0 },
-  { id: 'br005', bookId: 'bk009', studentId: 'std006', borrowDate: '2026-05-22', dueDate: '2026-06-05', status: 'Borrowed', fine: 0 },
-  { id: 'br006', bookId: 'bk004', studentId: 'std007', borrowDate: '2026-05-05', dueDate: '2026-05-19', status: 'Overdue', fine: 100 },
-];
+// No seeded library books or borrow records — data is managed through the application.
 
 const SUBJECTS_LIB = ['Mathematics', 'Science', 'English', 'History', 'Kiswahili', 'Geography', 'Computer Studies', 'Agriculture', 'Literature', 'Religious Education', 'Other'];
+const today = new Date().toISOString().slice(0, 10);
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return bytes + ' B';
@@ -71,11 +52,11 @@ function formatBytes(bytes: number) {
 }
 
 // ── Component ──────────────────────────────────────────────────────────────
-interface Props { students: Student[]; currentUserRole: string; currentUserName: string; }
+interface Props { students: Student[]; currentUserRole: string; currentUserName: string; currentUserCentralAccountId?: string; }
 
-export default function LibraryModule({ students, currentUserRole, currentUserName }: Props) {
-  const [books, setBooks] = useState<LibraryBook[]>(SEED_BOOKS);
-  const [borrows, setBorrows] = useState<BorrowRecord[]>(SEED_BORROWS);
+export default function LibraryModule({ students, currentUserRole, currentUserName, currentUserCentralAccountId }: Props) {
+  const [books, setBooks] = useState<LibraryBook[]>([]);
+  const [borrows, setBorrows] = useState<BorrowRecord[]>([]);
   const [activeView, setActiveView] = useState<'catalog' | 'digital' | 'borrows'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('All');
@@ -94,7 +75,11 @@ export default function LibraryModule({ students, currentUserRole, currentUserNa
   // Students/Parents can only read digital books
   const canReadDigital = true;
 
-  const filteredBooks = books.filter(b => {
+  const visibleBooks = currentUserCentralAccountId
+    ? books.filter(b => !b.centralAccountId || b.centralAccountId === currentUserCentralAccountId)
+    : books;
+
+  const filteredBooks = visibleBooks.filter(b => {
     const matchSearch = b.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       b.author.toLowerCase().includes(searchQuery.toLowerCase()) ||
       b.subject.toLowerCase().includes(searchQuery.toLowerCase());
@@ -102,9 +87,10 @@ export default function LibraryModule({ students, currentUserRole, currentUserNa
     return matchSearch && matchSubject;
   });
 
-  const digitalBooks = books.filter(b => b.digitalFile);
-  const activeBorrows = borrows.filter(b => b.status !== 'Returned');
-  const overdueBorrows = borrows.filter(b => b.status === 'Overdue');
+  const digitalBooks = visibleBooks.filter(b => b.digitalFile);
+  const visibleBorrows = borrows.filter(b => students.some(s => s.id === b.studentId) && visibleBooks.some(book => book.id === b.bookId));
+  const activeBorrows = visibleBorrows.filter(b => b.status !== 'Returned');
+  const overdueBorrows = visibleBorrows.filter(b => b.status === 'Overdue');
 
   // ── File reading helper ──────────────────────────────────────────────────
   const readFileAsDataUrl = (file: File): Promise<string> =>
@@ -152,6 +138,7 @@ export default function LibraryModule({ students, currentUserRole, currentUserNa
       id: 'bk' + Date.now(), title: bookForm.title, author: bookForm.author, isbn: bookForm.isbn,
       subject: bookForm.subject, copies, availableCopies: copies, publisher: bookForm.publisher,
       year: Number(bookForm.year), location: bookForm.location, description: bookForm.description,
+      centralAccountId: currentUserCentralAccountId,
       digitalFile: pendingFile ?? undefined,
     };
     setBooks(prev => [...prev, newBook]);
@@ -396,7 +383,7 @@ export default function LibraryModule({ students, currentUserRole, currentUserNa
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {borrows.map(b => (
+                {visibleBorrows.map(b => (
                   <tr key={b.id} className={`hover:bg-slate-50/50 transition-colors ${b.status === 'Overdue' ? 'bg-red-50/30' : ''}`}>
                     <td className="px-4 py-3 text-sm font-black text-slate-900">{getStudentName(b.studentId)}</td>
                     <td className="px-4 py-3 text-sm text-slate-700 font-semibold max-w-[180px] truncate">{getBookTitle(b.bookId)}</td>

@@ -29,6 +29,12 @@ export interface Student {
   graduationDate?: string;
   medicalInfo?: MedicalInfo;
   disciplineRecords?: DisciplineRecord[];
+  centralAccountId?: string;
+  importedBy?: string;
+  importedByRole?: string;
+  /** School isolation — matches the schoolId column on the students table */
+  schoolId?: string;
+  schoolName?: string;
 }
 
 export type Subject = 'Mathematics' | 'Science' | 'English Literature' | 'History' | 'Art & Design';
@@ -95,6 +101,25 @@ export interface LeaveRequest {
   submittedAt: string;
 }
 
+export type PaymentRequestStatus = 'Pending' | 'Approved' | 'Declined';
+
+export interface PaymentRequest {
+  id: string;
+  studentId: string;
+  submittedBy: string;
+  submittedByName: string;
+  amount: number;
+  receiptFileName?: string;
+  receiptMimeType?: string;
+  receiptDataUrl?: string;
+  note?: string;
+  status: PaymentRequestStatus;
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNote?: string;
+}
+
 export interface TimetableSlot {
   id: string;
   employeeId: string;
@@ -121,20 +146,23 @@ export interface EmployeeProfile {
 }
 
 export type SubscriptionPlan = 'demo' | 'basic' | 'standard' | 'premium';
-export type AccountType = 'staff' | 'parent' | 'student' | 'demo';
+export type AccountType = 'staff' | 'parent' | 'student' | 'school' | 'demo';
 
 export interface UserAccount {
   id: string;
   name: string;
-  role: 'Super Admin' | 'Administrator' | 'Teacher' | 'Student' | 'Accountant' | 'Parent' | 'Librarian';
+  role: 'Super Admin' | 'School' | 'School Admin' | 'Administrator' | 'Teacher' | 'Student' | 'Accountant' | 'Parent' | 'Librarian';
   initials: string;
   avatarColor: string;
   email: string;
+  centralAccountId?: string;
   linkedStudentId?: string;
   subjectArea?: string;
   employeeProfile?: EmployeeProfile;
+  /** School isolation — matches the schoolId column on user_accounts table */
+  schoolId?: string;
   // Subscription / expiry fields
-  accountType?: AccountType;           // 'demo' | 'parent' | 'student' | 'staff'
+  accountType?: AccountType;           // 'demo' | 'parent' | 'student' | 'staff' | 'school'
   subscriptionPlan?: SubscriptionPlan; // 'demo' | 'basic' | 'standard' | 'premium'
   subscriptionExpiry?: string;         // ISO date string YYYY-MM-DD or null = never expires
   registeredAt?: string;               // ISO timestamp when account was created

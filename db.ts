@@ -7,7 +7,8 @@ import {
   ExamResult, TimetablePeriod, LibraryBook, PastPaper, PracticeQuestion,
   LessonPlan, Notice, PayrollRecord, NotificationTemplate, NotificationLog,
   BiometricEnrollment, SchoolSettings, HostelAllocation, TransportRoute,
-  StaffAttendance, Asset,
+  StaffAttendance, Asset, HomeworkItem, PaymentRequest,
+  School,
 } from './src/entities';
 
 dotenv.config();
@@ -46,6 +47,9 @@ export const AppDataSource = new DataSource({
     TransportRoute,
     StaffAttendance,
     Asset,
+    HomeworkItem,
+    PaymentRequest,
+    School,
   ],
   subscribers: [],
   migrations:  [],
